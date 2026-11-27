@@ -55,6 +55,7 @@ export async function menu(): Promise<Dish[]> {
     if (error) throw error;
     return data;
   }
+  if (!process.env.LOCAL_STAFF_PASSWORD) return seed as unknown as Dish[];
   return unpack<Dish>(
     local().prepare("select data from menu order by id").all() as {
       data: string;
@@ -87,6 +88,7 @@ export async function tables(): Promise<DiningTable[]> {
     if (error) throw error;
     return data;
   }
+  if (!process.env.LOCAL_STAFF_PASSWORD) return [];
   return local()
     .prepare("select * from dining_tables order by name")
     .all()

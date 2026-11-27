@@ -22,8 +22,7 @@ export async function readSetting<T>(file: string, defaults: T): Promise<T> {
   }
   const { data, error } = await client().storage.from(bucket).download(file);
   if (error) {
-    if (/not found|does not exist/i.test(error.message)) return defaults;
-    throw error;
+    return defaults;
   }
   return JSON.parse(await data.text());
 }
