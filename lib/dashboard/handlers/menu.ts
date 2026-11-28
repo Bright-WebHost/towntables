@@ -1,8 +1,35 @@
+import { revalidatePath } from "next/cache";
 import { menu, editDish, client, cloud } from "@/lib/store";
 import { dietOf } from "@/lib/ordering";
 import { HttpError, needRole, str } from "@/lib/dashboard/server";
 import type { DCategory, DMenuItem } from "@/lib/dashboard/types";
 import type { Handler } from "./index";
+
+async function uploadDishImage(
+  file: unknown,
+  itemId: number,
+): Promise<string | null> {
+  if (!cloud || !file || typeof file !== "object" || !("arrayBuffer" in file))
+    return null;
+  const f = file as File;
+  if (!f.size) return null;
+  const ext = (f.name.split(".").pop() || "webp").toLowerCase();
+  const path = `dishes/${itemId}-${Date.now()}.${ext}`;
+  const storage = client().storage;
+  const { error: bucketErr } = await storage.createBucket("menu-images", {
+    public: true,
+  });
+  if (bucketErr && !/already exists|duplicate/i.test(bucketErr.message))
+    return null;
+  const buf = Buffer.from(await f.arrayBuffer());
+  const { error } = await storage.from("menu-images").upload(path, buf, {
+    upsert: true,
+    contentType: f.type || "image/webp",
+  });
+  if (error) return null;
+  const { data } = storage.from("menu-images").getPublicUrl(path);
+  return data.publicUrl;
+}
 
 export const menuHandler: Handler = {
   sections: ["menu", "pos", "stock", "pnl"],
@@ -17,6 +44,7 @@ export const menuHandler: Handler = {
       image_url: null,
     }));
     const items: DMenuItem[] = dishes.map((d, i) => {
+      const raw = d as unknown as Record<string, unknown>;
       const minPrice = Math.min(...Object.values(d.prices));
       return {
         id: String(d.id),
@@ -24,15 +52,23 @@ export const menuHandler: Handler = {
         name: d.name,
         description: d.notes || null,
         price_paise: Math.round(minPrice * 100),
-        image_url: `/menu-images/dishes/${d.id}.webp`,
-        is_veg: dietOf(d.category, d.name) === "Veg",
+        image_url:
+          (typeof raw.image_url === "string" && raw.image_url) ||
+          `/menu-images/dishes/${d.id}.webp`,
+        is_veg:
+          typeof raw.is_veg === "boolean"
+            ? raw.is_veg
+            : dietOf(d.category, d.name) === "Veg",
         is_active: d.available,
-        sort_order: i,
-        featured: false,
-        track_stock: false,
-        stock_qty: 0,
-        low_stock_threshold: null,
-        par_level: null,
+        sort_order: Number(raw.sort_order ?? i),
+        featured: Boolean(raw.featured),
+        track_stock: Boolean(raw.track_stock),
+        stock_qty: Number(raw.stock_qty ?? 0),
+        low_stock_threshold:
+          raw.low_stock_threshold != null
+            ? Number(raw.low_stock_threshold)
+            : null,
+        par_level: raw.par_level != null ? Number(raw.par_level) : null,
         stock_updated_at: null,
         stock_updated_by: null,
         prices: d.prices,
@@ -63,32 +99,97 @@ export const menuHandler: Handler = {
     async save(ctx, body) {
       needRole(ctx, "owner", "manager");
       const id = body.itemId ? Number(body.itemId) : null;
+      const name = str(body.name, 120);
+      const category = str(body.newCategory || body.categoryId, 80);
+      const priceRupees = Math.round(Number(body.price));
+      if (!name || !category || !Number.isFinite(priceRupees) || priceRupees <= 0) {
+        throw new HttpError(400, "Name, category and valid price are required");
+      }
+      const notes = str(body.description, 250);
+      const available =
+        body.isActive !== undefined
+          ? body.isActive === "true" || body.isActive === true
+          : true;
+      const isVeg = body.isVeg === "true" || body.isVeg === true;
+      const featured = body.featured === "true" || body.featured === true;
+
       const dishes = await menu();
       if (id) {
         const d = dishes.find((x) => x.id === id);
         if (!d) throw new HttpError(404, "Dish not found");
         const prices = { ...d.prices };
-        if (body.price != null && Number(body.price) > 0) {
-          const firstKey = Object.keys(prices)[0] ?? "Regular";
-          prices[firstKey] = Math.round(Number(body.price));
+        const firstKey = Object.keys(prices)[0] ?? "Regular";
+        prices[firstKey] = priceRupees;
+        const uploadedUrl = await uploadDishImage(body.image, id);
+        await editDish({ ...d, category, name, notes, prices, available });
+        if (cloud) {
+          const patch: Record<string, unknown> = {
+            category,
+            is_veg: isVeg,
+            featured,
+          };
+          if (uploadedUrl) patch.image_url = uploadedUrl;
+          await client().from("menu").update(patch).eq("id", id);
         }
-        await editDish({
-          ...d,
-          name: str(body.name, 120) || d.name,
-          notes: body.description !== undefined ? str(body.description, 250) : d.notes,
-          prices,
-          available: body.isActive !== undefined ? body.isActive === "true" || body.isActive === true : d.available,
+      } else {
+        if (!cloud) {
+          throw new HttpError(400, "Connect Supabase to add new menu items.");
+        }
+        const nextId = Math.max(0, ...dishes.map((d) => d.id)) + 1;
+        const uploadedUrl = await uploadDishImage(body.image, nextId);
+        const { error } = await client().from("menu").insert({
+          id: nextId,
+          category,
+          name,
+          notes,
+          prices: { Regular: priceRupees },
+          available,
+          is_veg: isVeg,
+          featured,
+          image_url: uploadedUrl,
         });
+        if (error) throw new HttpError(500, error.message);
       }
+      revalidatePath("/");
       return { ok: true };
     },
+
+    async toggle(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      const id = Number(body.itemId ?? body.id);
+      const field = str(body.field, 30);
+      const dishes = await menu();
+      const d = dishes.find((x) => x.id === id);
+      if (!d) throw new HttpError(404, "Dish not found");
+
+      if (field === "featured") {
+        const raw = d as unknown as Record<string, unknown>;
+        const nextVal = !Boolean(raw.featured);
+        if (cloud) {
+          await client().from("menu").update({ featured: nextVal }).eq("id", id);
+        }
+        revalidatePath("/");
+        return { ok: true, value: nextVal };
+      }
+
+      const nextVal = !d.available;
+      await editDish({ ...d, available: nextVal });
+      revalidatePath("/");
+      return { ok: true, value: nextVal };
+    },
+
     async remove(ctx, body) {
       needRole(ctx, "owner", "manager");
       if (cloud) {
-        await client().from("menu").delete().eq("id", Number(body.itemId ?? body.id));
+        await client()
+          .from("menu")
+          .delete()
+          .eq("id", Number(body.itemId ?? body.id));
       }
+      revalidatePath("/");
       return { ok: true };
     },
+
     async toggle_item(ctx, body) {
       needRole(ctx, "owner", "manager");
       const id = Number(body.id);
@@ -99,6 +200,7 @@ export const menuHandler: Handler = {
         ...d,
         available: Boolean(body.is_active ?? !d.available),
       });
+      revalidatePath("/");
       return { ok: true };
     },
 
@@ -124,6 +226,7 @@ export const menuHandler: Handler = {
         available:
           body.is_active !== undefined ? Boolean(body.is_active) : d.available,
       });
+      revalidatePath("/");
       return { ok: true };
     },
 
@@ -135,6 +238,7 @@ export const menuHandler: Handler = {
           .update({ featured: Boolean(body.featured) })
           .eq("id", Number(body.id));
       }
+      revalidatePath("/");
       return { ok: true };
     },
   },

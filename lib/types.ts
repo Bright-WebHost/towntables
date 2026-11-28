@@ -5,6 +5,9 @@ export type Dish = {
   notes: string;
   prices: Record<string, number>;
   available: boolean;
+  image_url?: string | null;
+  is_veg?: boolean | null;
+  featured?: boolean;
 };
 export type DiningTable = { id: string; name: string };
 export type Line = {

@@ -167,8 +167,8 @@ const posterImages: Record<number, string> = {
   18: "tikka",
 };
 
-function foodPhoto(id: number) {
-  return "/menu-images/dishes/" + id + ".webp";
+function foodPhoto(id: number, imageUrl?: string | null) {
+  return imageUrl || "/menu-images/dishes/" + id + ".webp";
 }
 
 export default function Guest({
@@ -545,7 +545,12 @@ export default function Guest({
     const entries = Object.entries(d.prices);
     const lines = cart.filter((l) => l.dish === d.id);
     const units = lines.reduce((sum, l) => sum + l.qty, 0);
-    const dietLabel = dietOf(d.category, d.name);
+    const dietLabel =
+      typeof d.is_veg === "boolean"
+        ? d.is_veg
+          ? "Veg"
+          : "Non-veg"
+        : dietOf(d.category, d.name);
     function change(delta: number) {
       if (entries.length !== 1) {
         detail(d, lines[0]);
@@ -574,7 +579,7 @@ export default function Guest({
         >
           <span className="foodPhoto">
             <img
-              src={foodPhoto(d.id)}
+              src={foodPhoto(d.id, d.image_url)}
               alt=""
               width="256"
               height="256"
