@@ -113,15 +113,17 @@ export function Celebration({ onDone }: { onDone: () => void }) {
           />
         ))}
       </div>
-      <motion.div
-        initial={{ y: -60, opacity: 0, scale: 0.9 }}
-        animate={{ y: 0, opacity: 1, scale: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ type: "spring", damping: 14, stiffness: 220 }}
-        className="fkCelebrationBanner"
-      >
-        🎉 Free delivery unlocked!
-      </motion.div>
+      <div className="fkCelebrationBannerWrap">
+        <motion.div
+          initial={{ y: -60, opacity: 0, scale: 0.9 }}
+          animate={{ y: 0, opacity: 1, scale: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ type: "spring", damping: 14, stiffness: 220 }}
+          className="fkCelebrationBanner"
+        >
+          🎉 Free delivery unlocked!
+        </motion.div>
+      </div>
     </div>
   );
 }

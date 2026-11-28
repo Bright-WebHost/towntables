@@ -1297,8 +1297,10 @@ body:has(.orderScreen) footer {
   font-size: 1.1rem;
   line-height: 1;
 }
-.categoryFab.withBag:has(+ .cartDock .dockProgress) {
-  bottom: 7.6rem;
+.categoryFab.withBag:has(+ .cartDock .dockProgress),
+.categoryFab.withBag:has(+ .fkCartDock .fkFreeDeliveryBox) {
+  bottom: 9.25rem;
+  z-index: 41;
 }
 .orderScreen > header {
   position: sticky;
@@ -1735,11 +1737,17 @@ body:has(.orderScreen) footer {
   position: absolute;
   display: block;
 }
-.fkCelebrationBanner {
+.fkCelebrationBannerWrap {
   position: absolute;
   top: 5rem;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 1rem;
+  pointer-events: none;
+}
+.fkCelebrationBanner {
   white-space: nowrap;
   border-radius: 9999px;
   background: #15803d;
@@ -2274,9 +2282,11 @@ body:has(.orderScreen) footer {
 /* Floating Cart Dock */
 .fkCartDock {
   position: fixed;
-  inset-x: 0;
+  left: 0;
+  right: 0;
   bottom: 0;
   z-index: 40;
+  width: 100%;
   max-width: 48rem;
   margin: 0 auto;
   background: #ffffff;
