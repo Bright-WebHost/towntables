@@ -18,12 +18,12 @@ const QUICK = [
   { ic: '✅', q: 'Check today’s sales, low stock, open tables, and pending orders' },
 ]
 
-function destination(type: string, slug: string) {
-  if (type.startsWith('stock_')) return { href: `/dashboard/${slug}/stock`, label: 'Open Stock' }
-  if (type.startsWith('order_') || type === 'rider_assign') return { href: `/dashboard/${slug}/orders`, label: 'Open Tables & Orders' }
-  if (type === 'setting') return { href: `/dashboard/${slug}/settings`, label: 'Open Settings' }
-  if (type === 'expense') return { href: `/dashboard/${slug}/pnl`, label: 'Open P&L' }
-  if (type.startsWith('dish_')) return { href: `/dashboard/${slug}/menu`, label: 'Open Menu' }
+function destination(type: string) {
+  if (type.startsWith('stock_')) return { href: `/dashboard/stock`, label: 'Open Stock' }
+  if (type.startsWith('order_') || type === 'rider_assign') return { href: `/dashboard/orders`, label: 'Open Tables & Orders' }
+  if (type === 'setting') return { href: `/dashboard/settings`, label: 'Open Settings' }
+  if (type === 'expense') return { href: `/dashboard/pnl`, label: 'Open P&L' }
+  if (type.startsWith('dish_')) return { href: `/dashboard/menu`, label: 'Open Menu' }
   return null
 }
 
@@ -61,7 +61,7 @@ export default function AI() {
       const r = await api.post<{ summary: string }>('ai', 'execute', { actions: m.proposals, passcode: code })
       setCode('')
       const links = [...new Map(m.proposals.map((p) => {
-        const link = destination(p.type, slug)
+        const link = destination(p.type)
         return [link?.href, link]
       }).filter((entry): entry is [string, { href: string; label: string }] => !!entry[1])).values()]
       setMsgs((cur) => [...cur.map((x, k) => (k === i ? { ...x, state: 'done' as const } : x)), { role: 'assistant', content: `✅ Done: ${r.summary}`, at: new Date().toISOString(), links }])
