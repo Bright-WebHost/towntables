@@ -73,22 +73,20 @@ export default async function Login({
           </p>
         )}
         <div style={{ display: "grid", gap: 10 }}>
-          {cloud && (
-            <input
-              style={{
-                width: "100%",
-                borderRadius: 10,
-                border: "1px solid #e4dbcd",
-                padding: "12px 14px",
-                fontSize: 14,
-              }}
-              type="email"
-              name="email"
-              placeholder="Email"
-              autoComplete="username"
-              required
-            />
-          )}
+          <input
+            style={{
+              width: "100%",
+              borderRadius: 10,
+              border: "1px solid #e4dbcd",
+              padding: "12px 14px",
+              fontSize: 14,
+            }}
+            type="email"
+            name="email"
+            placeholder="Email"
+            autoComplete="username"
+            required={cloud}
+          />
           <input
             style={{
               width: "100%",
