@@ -45,9 +45,14 @@ async function isStaff(id: string) {
   return !error && Boolean(data);
 }
 
+const staffCache = new Map<string, { at: number; staff: StaffContext }>();
+
 export async function getStaffContext(): Promise<StaffContext | null> {
   const token = (await cookies()).get(cookieName)?.value;
   if (!token) return null;
+
+  const hit = staffCache.get(token);
+  if (hit && Date.now() - hit.at < 45_000) return hit.staff;
 
   if (cloud) {
     const { data, error } = await client().auth.getUser(token);
@@ -59,7 +64,7 @@ export async function getStaffContext(): Promise<StaffContext | null> {
       .maybeSingle();
     if (staffErr || !row) return null;
     const r = row as Record<string, unknown>;
-    return {
+    const staff: StaffContext = {
       userId: data.user.id,
       email: data.user.email ?? String(r.email ?? ""),
       name: String(r.name ?? data.user.email?.split("@")[0] ?? "Staff"),
@@ -68,6 +73,9 @@ export async function getStaffContext(): Promise<StaffContext | null> {
         : "owner") as StaffRole,
       branchId: null,
     };
+    staffCache.set(token, { at: Date.now(), staff });
+    if (staffCache.size > 100) staffCache.clear();
+    return staff;
   }
 
   const [exp, signature] = token.split(".");

@@ -1,6 +1,6 @@
 import { getRules, setRules } from "@/lib/delivery-settings";
 import { menu } from "@/lib/store";
-import { getSettings, HttpError, needRole, str } from "@/lib/dashboard/server";
+import { clearBranchCache, getSettings, HttpError, needRole, str } from "@/lib/dashboard/server";
 import { SETTING_KEYS, type SettingKey } from "@/lib/dashboard/settings";
 import type { Handler } from "./index";
 
@@ -74,6 +74,7 @@ export const settingsHandler: Handler = {
         ? Math.max(0, Math.round(Number(updates.free_delivery_above ?? 499)))
         : null;
       await setRules({ pincodes, fee, minimum, freeAt });
+      clearBranchCache();
 
       if (ctx.admin) {
         try {

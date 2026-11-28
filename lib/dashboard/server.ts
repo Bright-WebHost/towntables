@@ -32,12 +32,16 @@ export const RESTAURANT_BRANCH: DBranch = {
   closes_at: "23:00",
 };
 
-export async function resolveCtx(): Promise<Ctx> {
-  const staff = await getStaffContext();
-  if (!staff) throw new HttpError(401, "Please sign in again");
-  const admin = cloud ? client() : null;
-  let branch = { ...RESTAURANT_BRANCH };
+let branchCache: { at: number; branch: DBranch } | null = null;
+export function clearBranchCache() {
+  branchCache = null;
+}
 
+async function loadBranch(admin: SupabaseClient | null): Promise<DBranch> {
+  if (branchCache && Date.now() - branchCache.at < 60_000) {
+    return branchCache.branch;
+  }
+  let branch = { ...RESTAURANT_BRANCH };
   if (admin) {
     try {
       const { data } = await admin
@@ -63,7 +67,17 @@ export async function resolveCtx(): Promise<Ctx> {
       // restaurant_settings table may not be created yet
     }
   }
+  branchCache = { at: Date.now(), branch };
+  return branch;
+}
 
+export async function resolveCtx(): Promise<Ctx> {
+  const admin = cloud ? client() : null;
+  const [staff, branch] = await Promise.all([
+    getStaffContext(),
+    loadBranch(admin),
+  ]);
+  if (!staff) throw new HttpError(401, "Please sign in again");
   return { staff, branch, admin };
 }
 
