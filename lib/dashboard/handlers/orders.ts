@@ -123,6 +123,18 @@ async function updateOrderRow(id: string, patch: Record<string, unknown>, fallba
 export const ordersHandler: Handler = {
   sections: ["pos", "orders", "tables", "analytics", "pnl"],
   async get(_ctx, params) {
+    if (params.get("view") === "menu") {
+      const { menu } = await import("@/lib/store");
+      const dishes = await menu();
+      return {
+        items: dishes.map((d) => ({
+          id: String(d.id),
+          name: d.name,
+          price_paise: Math.round(Math.min(...Object.values(d.prices)) * 100),
+          is_active: d.available,
+        })),
+      };
+    }
     const raw = await loadRawOrders();
     const total = raw.length;
     let mapped = raw.map((t, i) =>
@@ -179,7 +191,7 @@ export const ordersHandler: Handler = {
     },
 
     async status(ctx, body) {
-      const id = str(body.id, 64);
+      const id = str(body.orderId ?? body.id, 64);
       const next = str(body.status, 30) as OrderStatus;
       const passcode = str(body.passcode, 20);
       if (!id || !next) throw new HttpError(400, "Missing order status");
@@ -207,8 +219,28 @@ export const ordersHandler: Handler = {
       return { ok: true };
     },
 
-    async assign_rider(ctx, body) {
-      const id = str(body.id, 64);
+    async done(ctx, body) {
+      const id = str(body.orderId ?? body.id, 64);
+      if (!id) throw new HttpError(400, "Order ID missing");
+      const now = new Date().toISOString();
+      const patch: Record<string, unknown> = {
+        status: "Served",
+        delivered_at: now,
+        updated_at: now,
+      };
+      if (body.paymentCollected) {
+        patch.cash_collected = true;
+        patch.cash_collected_at = now;
+        patch.payment_taken_by = ctx.staff.name;
+      }
+      await updateOrderRow(id, patch, "Served");
+      await audit(ctx, { orderId: id, action: "done", to: "delivered" });
+      await emitOrderEvent(ctx, id, "order_status_changed", { status: "delivered" });
+      return { ok: true };
+    },
+
+    async rider(ctx, body) {
+      const id = str(body.orderId ?? body.id, 64);
       const riderId = optStr(body.riderId, 64);
       if (!id) throw new HttpError(400, "Order ID missing");
       await updateOrderRow(id, {
@@ -221,9 +253,35 @@ export const ordersHandler: Handler = {
       return { ok: true };
     },
 
+    async assign_rider(ctx, body) {
+      const id = str(body.orderId ?? body.id, 64);
+      const riderId = optStr(body.riderId, 64);
+      if (!id) throw new HttpError(400, "Order ID missing");
+      await updateOrderRow(id, {
+        rider_id: riderId,
+        rider_assigned_at: riderId ? new Date().toISOString() : null,
+      });
+      if (riderId) {
+        await emitOrderEvent(ctx, id, "rider_assigned", { riderId });
+      }
+      return { ok: true };
+    },
+
+    async cash(ctx, body) {
+      needRole(ctx, "owner", "manager", "staff");
+      const id = str(body.orderId ?? body.id, 64);
+      if (!id) throw new HttpError(400, "Order ID missing");
+      await updateOrderRow(id, {
+        cash_collected: true,
+        cash_collected_at: new Date().toISOString(),
+        payment_taken_by: ctx.staff.name,
+      });
+      return { ok: true };
+    },
+
     async collect_cash(ctx, body) {
       needRole(ctx, "owner", "manager", "staff");
-      const id = str(body.id, 64);
+      const id = str(body.orderId ?? body.id, 64);
       if (!id) throw new HttpError(400, "Order ID missing");
       await updateOrderRow(id, {
         cash_collected: true,

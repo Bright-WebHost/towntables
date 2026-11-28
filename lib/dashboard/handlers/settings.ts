@@ -97,5 +97,39 @@ export const settingsHandler: Handler = {
       }
       return { ok: true };
     },
+    async addPincode(ctx, body) {
+      needRole(ctx, "owner");
+      const pin = str(body.pincode, 10);
+      if (!/^\d{6}$/.test(pin)) throw new HttpError(400, "Enter a 6-digit pincode");
+      const rules = await getRules();
+      const pincodes = Array.from(new Set([...rules.pincodes, pin]));
+      await setRules({ ...rules, pincodes });
+      return { ok: true };
+    },
+    async removePincode(ctx, body) {
+      needRole(ctx, "owner");
+      const pin = str(body.pincode, 10);
+      const rules = await getRules();
+      await setRules({ ...rules, pincodes: rules.pincodes.filter((p) => p !== pin) });
+      return { ok: true };
+    },
+    async shiftReportNow() {
+      return { ok: true };
+    },
+    async staffRole(ctx, body) {
+      needRole(ctx, "owner");
+      if (ctx.admin) await ctx.admin.from("staff").update({ role: str(body.role, 20) }).eq("id", str(body.userId, 64));
+      return { ok: true };
+    },
+    async staffActive(ctx, body) {
+      needRole(ctx, "owner");
+      if (ctx.admin) await ctx.admin.from("staff").update({ is_active: Boolean(body.active) }).eq("id", str(body.userId, 64));
+      return { ok: true };
+    },
+    async removeStaff(ctx, body) {
+      needRole(ctx, "owner");
+      if (ctx.admin) await ctx.admin.from("staff").delete().eq("id", str(body.userId, 64));
+      return { ok: true };
+    },
   },
 };

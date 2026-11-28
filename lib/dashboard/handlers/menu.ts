@@ -60,6 +60,35 @@ export const menuHandler: Handler = {
     return { categories, items, ingredients, recipes, promotions };
   },
   actions: {
+    async save(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      const id = body.itemId ? Number(body.itemId) : null;
+      const dishes = await menu();
+      if (id) {
+        const d = dishes.find((x) => x.id === id);
+        if (!d) throw new HttpError(404, "Dish not found");
+        const prices = { ...d.prices };
+        if (body.price != null && Number(body.price) > 0) {
+          const firstKey = Object.keys(prices)[0] ?? "Regular";
+          prices[firstKey] = Math.round(Number(body.price));
+        }
+        await editDish({
+          ...d,
+          name: str(body.name, 120) || d.name,
+          notes: body.description !== undefined ? str(body.description, 250) : d.notes,
+          prices,
+          available: body.isActive !== undefined ? body.isActive === "true" || body.isActive === true : d.available,
+        });
+      }
+      return { ok: true };
+    },
+    async remove(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      if (cloud) {
+        await client().from("menu").delete().eq("id", Number(body.itemId ?? body.id));
+      }
+      return { ok: true };
+    },
     async toggle_item(ctx, body) {
       needRole(ctx, "owner", "manager");
       const id = Number(body.id);

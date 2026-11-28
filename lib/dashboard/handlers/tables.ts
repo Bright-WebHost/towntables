@@ -59,10 +59,22 @@ export const tablesHandler: Handler = {
     return { tables, sessions, orders: dineIn };
   },
   actions: {
+    async add(_ctx: Ctx, body) {
+      const name = str(body.name, 60) || `Table ${str(body.tableNumber, 10)}`;
+      if (!name) throw new HttpError(400, "Enter a table name");
+      await addTable(name);
+      return { ok: true };
+    },
     async create(_ctx: Ctx, body) {
       const name = str(body.name, 60) || `Table ${str(body.tableNumber, 10)}`;
       if (!name) throw new HttpError(400, "Enter a table name");
       await addTable(name);
+      return { ok: true };
+    },
+    async ready() {
+      return { ok: true };
+    },
+    async close() {
       return { ok: true };
     },
   },

@@ -27,11 +27,14 @@ export const chatHandler: Handler = {
     }
   },
   actions: {
+    async read() {
+      return { ok: true };
+    },
     async reply(ctx, body) {
       needRole(ctx, "owner", "manager");
       if (!ctx.admin) throw new HttpError(400, "Connect Supabase & YCloud to send chat replies.");
       const phone = str(body.phone, 30);
-      const text = str(body.text, 1000);
+      const text = str(body.message ?? body.text, 1000);
       if (!phone || !text) throw new HttpError(400, "Message required");
       await ctx.admin.from("chat_messages").insert({
         phone,
@@ -40,6 +43,15 @@ export const chatHandler: Handler = {
         sender: ctx.staff.name,
         delivery_status: "pending",
       });
+      return { ok: true };
+    },
+    async ai(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      if (!ctx.admin) throw new HttpError(400, "Supabase required");
+      await ctx.admin
+        .from("chat_sessions")
+        .update({ ai_enabled: Boolean(body.enabled) })
+        .eq("phone", str(body.phone, 30));
       return { ok: true };
     },
     async toggle_ai(ctx, body) {

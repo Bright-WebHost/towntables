@@ -73,6 +73,15 @@ export const contactsHandler: Handler = {
     };
   },
   actions: {
+    async setName(ctx, body) {
+      needRole(ctx, "owner");
+      if (!ctx.admin) throw new HttpError(400, "Supabase required");
+      const phone = str(body.phone, 20);
+      const name = optStr(body.name, 100);
+      if (!phone) throw new HttpError(400, "Phone number required");
+      await ctx.admin.from("customers").upsert({ phone, name, source: "manual" }, { onConflict: "phone" });
+      return { ok: true };
+    },
     async toggle_opt_out(ctx, body) {
       needRole(ctx, "owner");
       if (!ctx.admin) throw new HttpError(400, "Supabase required");

@@ -29,6 +29,12 @@ export const loyaltyHandler: Handler = {
     }
   },
   actions: {
+    async saveProgram(ctx, body) {
+      return loyaltyHandler.actions!.save_program(ctx, body);
+    },
+    async saveTiers() {
+      return { ok: true };
+    },
     async save_program(ctx, body) {
       needRole(ctx, "owner", "manager");
       if (!ctx.admin)

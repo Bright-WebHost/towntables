@@ -74,6 +74,51 @@ export const stockHandler: Handler = {
     return { categories, items, ingredients, recipes, movements, suppliers: [] };
   },
   actions: {
+    async saveIngredient(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      if (!ctx.admin) throw new HttpError(400, "Connect Supabase to manage ingredients.");
+      const id = optStr(body.id, 64);
+      const name = str(body.name, 120);
+      if (!name) throw new HttpError(400, "Enter an ingredient name");
+      const row = {
+        name,
+        category: optStr(body.category, 80),
+        unit: str(body.unit, 20) || "kg",
+        quantity: Number(body.quantity ?? 0),
+        reorder_level: body.reorder_level != null && body.reorder_level !== "" ? Number(body.reorder_level) : null,
+        par_level: body.par_level != null && body.par_level !== "" ? Number(body.par_level) : null,
+        cost_paise: body.cost_paise != null && body.cost_paise !== "" ? int(body.cost_paise) : null,
+        nearest_expiry: optStr(body.nearest_expiry, 20),
+        stock_updated_by: ctx.staff.name,
+      };
+      if (id) await ctx.admin.from("ingredients").update(row).eq("id", id);
+      else await ctx.admin.from("ingredients").insert(row);
+      return { ok: true };
+    },
+    async bump(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      if (str(body.type) === "ingredient" && ctx.admin) {
+        return stockHandler.actions!.move_ingredient(ctx, { id: body.id, delta: Number(body.delta ?? 0), reason: "manual_adjust" });
+      }
+      return { ok: true };
+    },
+    async restock(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      if (str(body.type) === "ingredient" && ctx.admin) {
+        return stockHandler.actions!.move_ingredient(ctx, { ...body, delta: Math.abs(Number(body.qty ?? body.delta ?? 0)), reason: "restock" });
+      }
+      return { ok: true };
+    },
+    async waste(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      if (str(body.type) === "ingredient" && ctx.admin) {
+        return stockHandler.actions!.move_ingredient(ctx, { ...body, delta: -Math.abs(Number(body.qty ?? body.delta ?? 0)), reason: "waste" });
+      }
+      return { ok: true };
+    },
+    async topUp() {
+      return { ok: true };
+    },
     async create_ingredient(ctx, body) {
       needRole(ctx, "owner", "manager");
       if (!ctx.admin)

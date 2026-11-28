@@ -17,6 +17,24 @@ export const expensesHandler: Handler = {
     }
   },
   actions: {
+    async add(ctx, body) {
+      needRole(ctx, "owner", "manager");
+      if (!ctx.admin) throw new HttpError(400, "Connect Supabase to record expenses.");
+      const category = str(body.category, 80) || "Other";
+      const description = str(body.description ?? body.note, 200) || category;
+      const amountPaise = int(body.amount_paise ?? (Number(body.amount || 0) * 100), 0);
+      const expenseDate = str(body.expense_date, 20) || new Date().toISOString().slice(0, 10);
+      if (amountPaise <= 0) throw new HttpError(400, "Enter a valid amount");
+      const { error } = await ctx.admin.from("expenses").insert({
+        category,
+        description,
+        amount_paise: amountPaise,
+        expense_date: expenseDate,
+        created_by: ctx.staff.name,
+      });
+      if (error) throw new HttpError(500, error.message);
+      return { ok: true };
+    },
     async create(ctx, body) {
       needRole(ctx, "owner", "manager");
       if (!ctx.admin) throw new HttpError(400, "Connect Supabase to record expenses.");
