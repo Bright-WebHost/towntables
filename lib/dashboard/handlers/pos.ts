@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { menu, submit } from "@/lib/store";
+import { menu, submit, tables as loadTables } from "@/lib/store";
 import { dietOf } from "@/lib/ordering";
-import { emitOrderEvent, HttpError, str, type Ctx } from "@/lib/dashboard/server";
+import { emitOrderEvent, getSettings, HttpError, str, type Ctx } from "@/lib/dashboard/server";
 import type { DCategory, DMenuItem } from "@/lib/dashboard/types";
 import type { Handler } from "./index";
 
@@ -59,13 +59,42 @@ export const posHandler: Handler = {
   },
   actions: {
     async create(ctx, body) {
-      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const rawItems = Array.isArray(body.lines)
+        ? body.lines
+        : Array.isArray(body.items)
+          ? body.items
+          : [];
       if (!rawItems.length) throw new HttpError(400, "Add at least one item");
+
       const orderType = str(body.orderType, 20) || "pickup";
-      const tableId = str(body.tableId, 64);
-      const customerName = str(body.customerName, 100) || "Walk-in Guest";
-      const customerPhone = str(body.customerPhone, 20) || "0000000000";
+      const customerName =
+        str(body.name ?? body.customerName, 100) || "Walk-in Guest";
+      const customerPhone =
+        str(body.phone ?? body.customerPhone, 20) || "0000000000";
+      const address = str(body.address ?? body.deliveryAddress, 400);
+      const pincode = str(body.pincode ?? body.deliveryPincode, 10);
       const notes = str(body.notes, 400);
+
+      if (body.discountPct) {
+        const settings = await getSettings(ctx);
+        if (str(body.discountPasscode, 20) !== settings.discount_passcode) {
+          throw new HttpError(403, "Wrong discount passcode");
+        }
+      }
+
+      let tableId = str(body.tableId, 64);
+      if (orderType === "dine-in" && !tableId && body.tableNumber != null) {
+        const allTables = await loadTables();
+        const targetNum = String(body.tableNumber);
+        const match = allTables.find(
+          (t, idx) =>
+            String(Number(t.name.replace(/\D/g, "")) || idx + 1) === targetNum,
+        );
+        if (!match) {
+          throw new HttpError(400, `Table ${targetNum} not found. Create it in Tables first.`);
+        }
+        tableId = match.id;
+      }
 
       const dishes = await menu();
       const lines = rawItems.map(
@@ -91,6 +120,12 @@ export const posHandler: Handler = {
         },
       );
 
+      const totalRupees = lines.reduce(
+        (sum: number, l: { qty: number; quotedPrice: number }) =>
+          sum + l.qty * l.quotedPrice,
+        0,
+      );
+
       const id = randomUUID();
       const mode =
         orderType === "dine-in"
@@ -103,13 +138,19 @@ export const posHandler: Handler = {
         mode,
         name: customerName,
         phone: customerPhone,
-        address: str(body.deliveryAddress, 400),
-        pincode: str(body.deliveryPincode, 10),
+        address,
+        pincode,
         instructions: notes,
       });
 
       await emitOrderEvent(ctx, id, "order_created", { source: "pos" });
-      return { ok: true, id, orderId: id };
+      return {
+        ok: true,
+        id,
+        orderId: id,
+        orderNumber: id.slice(0, 6).toUpperCase(),
+        totalPaise: Math.round(totalRupees * 100),
+      };
     },
   },
 };
