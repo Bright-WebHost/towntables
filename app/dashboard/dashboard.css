@@ -20,7 +20,7 @@
   font-family: var(--font-inter), system-ui, sans-serif; font-size: 14px;
 
   & * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  & button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  & button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
   & button:disabled { cursor: not-allowed; opacity: .55; }
   & input, & select, & textarea { font: inherit; color: inherit; }
   & :focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
@@ -350,7 +350,7 @@
   & .mi-price2 { font-weight: 800; color: var(--ink); font-size: 13px; margin-top: 4px; background: var(--yellow); align-self: flex-start; padding: 2px 6px; border-radius: 5px; }
   & .mi-foot { display: flex; align-items: center; justify-content: space-between; padding: 10px 13px; border-top: 1px solid var(--line); margin-top: auto; }
   & .mi-acts { display: flex; gap: 6px; flex: none; }
-  & .mi-acts button { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: #fff; font-size: 14px; display: grid; place-items: center; }
+  & .mi-acts button { width: 32px; height: 32px; padding: 0; line-height: 1; border-radius: 9px; border: 1px solid var(--line); background: #fff; font-size: 14px; display: grid; place-items: center; }
   & .mi-acts button:hover { border-color: var(--yellow); background: var(--tint); }
   & .mi-acts button.pinon { border-color: #e89b1c; background: #fff6e8; }
   & .mi-stockrow { display: flex; flex-direction: column; gap: 7px; padding: 9px 13px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 700; color: var(--muted); }
