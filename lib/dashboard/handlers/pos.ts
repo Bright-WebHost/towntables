@@ -134,14 +134,21 @@ export const posHandler: Handler = {
             ? "delivery"
             : "pickup";
 
-      await submit(id, tableId, lines, {
-        mode,
-        name: customerName,
-        phone: customerPhone,
-        address,
-        pincode,
-        instructions: notes,
-      });
+      try {
+        await submit(id, tableId, lines, {
+          mode,
+          name: customerName,
+          phone: customerPhone,
+          address,
+          pincode,
+          instructions: notes,
+        });
+      } catch (err) {
+        throw new HttpError(
+          400,
+          err instanceof Error ? err.message : "Could not create order",
+        );
+      }
 
       await emitOrderEvent(ctx, id, "order_created", { source: "pos" });
       return {

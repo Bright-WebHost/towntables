@@ -17,6 +17,8 @@ alter table public.dining_tables
   add column if not exists is_active boolean not null default true;
 
 -- Extend existing orders table with dashboard & POS fields while preserving guest menu compatibility
+alter table public.orders drop constraint if exists orders_status_check;
+
 alter table public.orders
   add column if not exists order_number serial,
   add column if not exists order_type text not null default 'pickup',
@@ -281,6 +283,7 @@ begin
     execute format('revoke all on public.%I from anon, authenticated', tbl);
     execute format('grant all on public.%I to service_role', tbl);
   end loop;
+  grant usage, select on all sequences in schema public to service_role;
 end $$;
 
 commit;
