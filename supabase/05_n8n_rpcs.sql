@@ -1,5 +1,5 @@
--- Town Tables n8n RPC functions (Order Events, Chat Replies, Bot Guard, Chat Context)
--- Run this in your Town Tables Supabase SQL Editor before activating n8n workflows.
+-- Town Tables n8n RPC functions & chat_messages compatibility
+-- Run this in your Town Tables Supabase SQL Editor.
 
 begin;
 
@@ -7,6 +7,21 @@ begin;
 alter table public.chat_sessions
   add column if not exists window_expires_at timestamptz,
   add column if not exists updated_at timestamptz not null default now();
+
+-- Ensure chat_messages supports n8n Dedupe & Save Inbound payload
+alter table public.chat_messages
+  alter column body drop not null,
+  alter column body set default '';
+
+alter table public.chat_messages
+  add column if not exists branch_id text,
+  add column if not exists message_type text default 'text',
+  add column if not exists message_id text,
+  add column if not exists content text;
+
+create unique index if not exists chat_messages_message_id_uidx
+  on public.chat_messages (message_id)
+  where message_id is not null;
 
 -- 1. Order Events Outbox (used by Town Tables | Order Events)
 create or replace function public.claim_order_events(p_limit integer default 10)
@@ -83,7 +98,7 @@ begin
   set delivery_status = 'claimed'
   from picked
   where cm.id = picked.id
-  returning cm.id, cm.phone, cm.body, cm.created_at;
+  returning cm.id, cm.phone, coalesce(cm.body, cm.content, ''), cm.created_at;
 end;
 $$;
 
@@ -117,7 +132,7 @@ as $$
   );
 $$;
 
--- 4. Bot Guard (rate-limit & rider loop protection)
+-- 4. Bot Guard (rate-limit & rider loop protection; returns { reply: boolean })
 create or replace function public.bot_guard(p_phone text)
 returns jsonb
 language plpgsql
@@ -126,6 +141,7 @@ as $$
 declare
   v_is_rider boolean := false;
   v_recent_bot integer := 0;
+  v_allow boolean := true;
 begin
   select exists (
     select 1 from public.riders where phone = p_phone and is_active = true
@@ -137,16 +153,24 @@ begin
     and direction = 'outbound'
     and created_at > now() - interval '3 minutes';
 
+  v_allow := (not v_is_rider) and v_recent_bot < 8;
+
   return jsonb_build_object(
-    'allow', (not v_is_rider) and v_recent_bot < 8,
+    'reply', v_allow,
+    'allow', v_allow,
     'is_rider', v_is_rider,
     'recent_replies', v_recent_bot
   );
 end;
 $$;
 
--- 5. Chat Context (used by Town Tables | Main)
-create or replace function public.chat_context(p_phone text, p_name text default null)
+-- 5. Chat Context (matches n8n Get Context call: p_phone, p_order)
+drop function if exists public.chat_context(text, text);
+
+create or replace function public.chat_context(
+  p_phone text,
+  p_order text default null
+)
 returns jsonb
 language plpgsql
 security definer
@@ -157,17 +181,15 @@ declare
   v_menu_url text := 'https://towntables.vercel.app';
   v_items jsonb;
 begin
-  insert into public.customers (phone, name, source)
-  values (p_phone, nullif(trim(p_name), ''), 'whatsapp')
-  on conflict (phone) do update
-    set name = coalesce(public.customers.name, excluded.name);
+  insert into public.customers (phone, source)
+  values (p_phone, 'whatsapp')
+  on conflict (phone) do nothing;
 
-  insert into public.chat_sessions (phone, customer_name, last_message_at, last_inbound_at)
-  values (p_phone, nullif(trim(p_name), ''), now(), now())
+  insert into public.chat_sessions (phone, last_message_at, last_inbound_at)
+  values (p_phone, now(), now())
   on conflict (phone) do update
     set last_message_at = now(),
-        last_inbound_at = now(),
-        customer_name = coalesce(excluded.customer_name, public.chat_sessions.customer_name)
+        last_inbound_at = now()
   returning ai_enabled into v_ai_enabled;
 
   select jsonb_build_object('id', id, 'phone', phone, 'name', name, 'total_orders', total_orders)
@@ -187,6 +209,7 @@ begin
   where m.available = true;
 
   return jsonb_build_object(
+    'is_open', true,
     'restaurant', 'Town Tables',
     'phone', '918904015777',
     'menu_url', v_menu_url || '/?ph=' || replace(p_phone, '+', ''),
