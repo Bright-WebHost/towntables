@@ -57,6 +57,13 @@ export const settingsHandler: Handler = {
     async save(ctx, body) {
       needRole(ctx, "owner");
       const updates = (body.settings ?? {}) as Record<string, string>;
+      if (updates.day_close_time !== undefined) {
+        const v = String(updates.day_close_time).trim();
+        if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v) || v > "12:00") {
+          throw new HttpError(400, "Business day end must be between 00:00 and 12:00, like 03:00");
+        }
+        updates.day_close_time = v;
+      }
 
       const pincodesRaw = updates.pincodes ?? (await getSettings(ctx)).pincodes;
       const pincodes = Array.from(

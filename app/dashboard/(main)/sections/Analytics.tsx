@@ -6,6 +6,11 @@ import { dayKeyIST, downloadCsv, Empty, esc, inBounds, ist, Loading, Modal, phon
 
 const TYPES: Array<[string, string, string]> = [['dine-in', 'Dine-in', '#5b3fbf'], ['delivery', 'Delivery', '#ec1c23'], ['pickup', 'Takeaway', '#f5a623']]
 const SOURCES: Array<[string, string, string]> = [['pos', 'Counter (POS)', '#1c1414'], ['web', 'Menu link', '#ec1c23'], ['whatsapp', 'WhatsApp chat', '#f5a623']]
+interface AggSale { id: string; platform: string; amount_paise: number; sale_date: string; created_at: string }
+
+function inDayRange(day: string, b: { start: number; end: number }) {
+  return day >= dayKeyIST(b.start) && day <= dayKeyIST(Math.max(b.start, b.end - 1))
+}
 
 export default function Analytics() {
   const { api, riders } = useDash()
@@ -14,8 +19,12 @@ export default function Analytics() {
   const [modal, setModal] = useState<React.ReactNode>(null)
   const mobile = useIsMobile()
   const { data, error, reload } = useLoad(async () => {
-    const [o, c] = await Promise.all([api.get<{ orders: DOrder[] }>('orders', { limit: 2000 }), api.get<{ customers: DCustomer[] }>('contacts', { view: 'ordered' })])
-    return { orders: o.orders, customers: c.customers }
+    const [o, c, ag] = await Promise.all([
+      api.get<{ orders: DOrder[] }>('orders', { limit: 2000 }),
+      api.get<{ customers: DCustomer[] }>('contacts', { view: 'ordered' }),
+      api.get<{ sales: AggSale[] }>('aggregators').catch(() => ({ sales: [] as AggSale[] })),
+    ])
+    return { orders: o.orders, customers: c.customers, agg: ag.sales ?? [] }
   }, [api])
   if (!data) return <Loading error={error} onRetry={reload} />
 
@@ -23,9 +32,15 @@ export default function Analytics() {
   const rows = data.orders.filter((o) => inBounds(o.created_at, b))
   const live = rows.filter((o) => o.status !== 'cancelled')
   const cancelled = rows.filter((o) => o.status === 'cancelled')
-  const revenue = live.reduce((s, o) => s + o.total_paise, 0)
-  const avg = live.length ? Math.round(revenue / live.length) : 0
-  const days = new Set(live.map((o) => dayKeyIST(o.created_at))).size
+  const aggRows = data.agg.filter((s) => range === 'all' || inDayRange(s.sale_date, b))
+  const zomatoRows = aggRows.filter((s) => s.platform === 'zomato')
+  const swiggyRows = aggRows.filter((s) => s.platform === 'swiggy')
+  const zomatoRev = zomatoRows.reduce((t, s) => t + s.amount_paise, 0)
+  const swiggyRev = swiggyRows.reduce((t, s) => t + s.amount_paise, 0)
+  const directRev = live.reduce((s, o) => s + o.total_paise, 0)
+  const revenue = directRev + zomatoRev + swiggyRev
+  const avg = live.length ? Math.round(directRev / live.length) : 0
+  const days = new Set([...live.map((o) => dayKeyIST(o.created_at)), ...aggRows.map((s) => s.sale_date)]).size
 
   // Top items
   const agg = new Map<string, number>()
@@ -35,6 +50,7 @@ export default function Analytics() {
   // Sales by day
   const byDay = new Map<string, number>()
   for (const o of live) byDay.set(dayKeyIST(o.created_at), (byDay.get(dayKeyIST(o.created_at)) ?? 0) + o.total_paise)
+  for (const s of aggRows) byDay.set(s.sale_date, (byDay.get(s.sale_date) ?? 0) + s.amount_paise)
   const dayKeys = [...byDay.keys()].sort().slice(-10)
   const maxDay = Math.max(1, ...dayKeys.map((k) => byDay.get(k)!))
   let trend: React.ReactNode = null
@@ -94,11 +110,15 @@ export default function Analytics() {
   return (
     <section>
       <div className="filterrow" style={{ marginBottom: 0 }}><div style={{ flex: 1 }}><RangeChips range={range} setRange={setRange} custom from={custom.from} to={custom.to} setCustom={(from, to) => setCustom({ from, to })} /></div>
-        <button className="btn sm ghost" style={{ marginBottom: 16 }} onClick={() => setModal(<ShiftClose orders={data.orders} onClose={() => setModal(null)} />)}>📋 Shift Close Report</button></div>
+        <button className="btn sm ghost" style={{ marginBottom: 16 }} onClick={() => setModal(<ShiftClose orders={data.orders} agg={data.agg} onClose={() => setModal(null)} />)}>📋 Shift Close Report</button></div>
       <div className="ov-card"><h4>Overview</h4><div className="ov-pills">
-        <div className="ovpill teal"><b>{rs(revenue)}</b><span>Revenue</span></div>
-        <div className="ovpill blue"><b>{live.length}</b><span>Orders</span></div>
+        <div className="ovpill teal"><b>{rs(revenue)}</b><span>Total Revenue</span></div>
+        <div className="ovpill blue"><b>{live.length + aggRows.length}</b><span>Orders ({live.length} direct)</span></div>
         <div className="ovpill orange"><b>{rs(avg)}</b><span>Avg Order</span></div>
+        {(zomatoRows.length > 0 || swiggyRows.length > 0) && <>
+          <div className="ovpill zomato"><b>{rs(zomatoRev)}</b><span>Zomato · {zomatoRows.length}</span></div>
+          <div className="ovpill swiggy"><b>{rs(swiggyRev)}</b><span>Swiggy · {swiggyRows.length}</span></div>
+        </>}
       </div></div>
       <div className="agrid">
         <div className="anacard"><h4>Order Types</h4>{pie}</div>
@@ -157,24 +177,36 @@ export default function Analytics() {
   )
 }
 
-function ShiftClose({ orders, onClose }: { orders: DOrder[]; onClose: () => void }) {
+function ShiftClose({ orders, agg, onClose }: { orders: DOrder[]; agg: AggSale[]; onClose: () => void }) {
   const { branch } = useDash()
   const [day, setDay] = useState(todayIST())
   const go = () => {
     const rows = orders.filter((o) => dayKeyIST(o.created_at) === day)
     const live = rows.filter((o) => o.status !== 'cancelled')
-    const revenue = live.reduce((s, o) => s + o.total_paise, 0)
+    const dayAgg = agg.filter((s) => s.sale_date === day)
+    const zomato = dayAgg.filter((s) => s.platform === 'zomato')
+    const swiggy = dayAgg.filter((s) => s.platform === 'swiggy')
+    const zRev = zomato.reduce((t, s) => t + s.amount_paise, 0)
+    const sRev = swiggy.reduce((t, s) => t + s.amount_paise, 0)
+    const directRev = live.reduce((s, o) => s + o.total_paise, 0)
+    const revenue = directRev + zRev + sRev
+    const paidCash = live.filter((o) => o.cash_collected && (o.payment_method || 'cash').toLowerCase() !== 'upi').reduce((s, o) => s + (o.cash_amount_paise ?? o.total_paise), 0)
+    const paidUpi = live.filter((o) => o.cash_collected && (o.payment_method || '').toLowerCase() === 'upi').reduce((s, o) => s + (o.cash_amount_paise ?? o.total_paise), 0)
+    const pending = live.filter((o) => !o.cash_collected).reduce((s, o) => s + o.total_paise, 0)
     const staff = new Set(live.flatMap((o) => [o.taken_by, o.accepted_by].filter((x): x is string => !!x)))
-    const agg = new Map<string, number>()
-    for (const o of live) for (const l of o.items) agg.set(l.name_snapshot, (agg.get(l.name_snapshot) ?? 0) + l.quantity)
-    const top = [...agg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
+    const topAgg = new Map<string, number>()
+    for (const o of live) for (const l of o.items) topAgg.set(l.name_snapshot, (topAgg.get(l.name_snapshot) ?? 0) + l.quantity)
+    const top = [...topAgg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
     const label = new Date(`${day}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', weekday: 'long', timeZone: 'Asia/Kolkata' })
     printHtml(`Shift Close ${day}`, `<h2>TOWN TABLES</h2><div class="c">${esc(branch.name)}<br>Shift Close / End-of-Day Report</div><div class="c">${esc(label)}</div><hr>
-      <div class="r t"><span>Revenue</span><span>${rs(revenue)}</span></div><div class="r"><span>Orders</span><span>${live.length}</span></div>
-      <div class="r"><span>Avg Order</span><span>${rs(live.length ? revenue / live.length : 0)}</span></div><div class="r"><span>Cancelled / Declined</span><span>${rows.length - live.length}</span></div>
+      <div class="r t"><span>Total Revenue</span><span>${rs(revenue)}</span></div><div class="r"><span>Direct Orders</span><span>${live.length} (${rs(directRev)})</span></div>
+      ${dayAgg.length ? `<div class="r"><span>Zomato (${zomato.length})</span><span>${rs(zRev)}</span></div><div class="r"><span>Swiggy (${swiggy.length})</span><span>${rs(sRev)}</span></div>` : ''}
+      <div class="r"><span>Avg Direct Order</span><span>${rs(live.length ? directRev / live.length : 0)}</span></div><div class="r"><span>Cancelled / Declined</span><span>${rows.length - live.length}</span></div>
       <hr><b>By Channel</b><table><tr><th>Channel</th><th>Orders</th><th>Revenue</th></tr>${TYPES.map(([k, l]) => { const r = live.filter((o) => o.order_type === k); return `<tr><td>${l}</td><td>${r.length}</td><td>${rs(r.reduce((s, o) => s + o.total_paise, 0))}</td></tr>` }).join('')}</table>
-      <hr><b>Cash</b><div class="r"><span>Collected</span><span>${rs(live.filter((o) => o.cash_collected).reduce((s, o) => s + (o.cash_amount_paise ?? o.total_paise), 0))}</span></div>
-      <div class="r"><span>Pending</span><span>${rs(live.filter((o) => !o.cash_collected).reduce((s, o) => s + o.total_paise, 0))}</span></div>
+      <hr><b>Payments</b>
+      <div class="r"><span>Cash collected</span><span>${rs(paidCash)}</span></div>
+      <div class="r"><span>UPI collected</span><span>${rs(paidUpi)}</span></div>
+      <div class="r"><span>Pending</span><span>${rs(pending)}</span></div>
       <hr><b>Staff on duty</b><div>${staff.size ? [...staff].map(esc).join(', ') : '—'}</div>
       <hr><b>Top items</b><table><tr><th>Item</th><th>Qty</th></tr>${top.length ? top.map(([n, q]) => `<tr><td>${esc(n)}</td><td>${q}</td></tr>`).join('') : '<tr><td colspan="2">No orders</td></tr>'}</table>
       <hr><div class="c">Generated ${ist(Date.now())}</div>`)

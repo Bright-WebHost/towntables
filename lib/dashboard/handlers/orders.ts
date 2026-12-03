@@ -108,7 +108,7 @@ export function ticketToDOrder(t: Ticket & Record<string, unknown>, idx: number)
   };
 }
 
-async function updateOrderRow(id: string, patch: Record<string, unknown>, fallbackStatus?: string) {
+export async function updateOrderRow(id: string, patch: Record<string, unknown>, fallbackStatus?: string) {
   if (cloud) {
     const { error } = await client().from("orders").update(patch).eq("id", id);
     if (!error) return;
@@ -234,6 +234,43 @@ export const ordersHandler: Handler = {
         patch.payment_taken_by = ctx.staff.name;
       }
       await updateOrderRow(id, patch, "Served");
+      if (ctx.admin) {
+        try {
+          const { data: ord } = await ctx.admin
+            .from("orders")
+            .select("table_session_id, order_type")
+            .eq("id", id)
+            .maybeSingle();
+          if (ord?.table_session_id) {
+            const { data: rounds } = await ctx.admin
+              .from("orders")
+              .select("id, cash_collected, total_paise")
+              .eq("table_session_id", ord.table_session_id)
+              .neq("status", "cancelled");
+            for (const r of rounds ?? []) {
+              if (r.id === id) continue;
+              const rPatch: Record<string, unknown> = {
+                status: "Served",
+                delivered_at: now,
+                updated_at: now,
+              };
+              if (body.paymentCollected && !r.cash_collected) {
+                rPatch.cash_collected = true;
+                rPatch.cash_amount_paise = r.total_paise;
+                rPatch.cash_collected_at = now;
+                rPatch.payment_taken_by = ctx.staff.name;
+              }
+              await updateOrderRow(r.id, rPatch, "Served");
+            }
+            await ctx.admin
+              .from("table_sessions")
+              .update({ status: "closed", closed_by: ctx.staff.name, closed_at: now })
+              .eq("id", ord.table_session_id);
+          }
+        } catch {
+          /* ignore if table_sessions not available */
+        }
+      }
       await audit(ctx, { orderId: id, action: "done", to: "delivered" });
       await emitOrderEvent(ctx, id, "order_status_changed", { status: "delivered" });
       return { ok: true };

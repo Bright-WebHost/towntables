@@ -10,16 +10,32 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { DBranch, DMeta, DOrder, DRider } from "@/lib/dashboard/types";
-import type { SettingKey } from "@/lib/dashboard/settings";
+import { dayShiftMs, type SettingKey } from "@/lib/dashboard/settings";
 import type { StaffRole } from "@/lib/dashboard/access";
 import { normalizePhone } from "@/lib/utils";
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status = 0,
+  ) {
+    super(message);
+  }
+}
+/** The request never got an answer (offline, time-out). Different from ApiError, where the server answered with a refusal. */
+export class NetworkError extends Error {
+  constructor() {
+    super("No connection. Check the internet and try again.");
+  }
+}
 
 async function readBody(res: Response) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok)
-    throw new ApiError(data.message ?? "Something went wrong. Try again.");
+    throw new ApiError(
+      data.message ?? "Something went wrong. Try again.",
+      res.status,
+    );
   return data;
 }
 
@@ -37,6 +53,12 @@ export function makeApi(onRead?: () => void) {
       const data = await readBody(
         await fetch(`${base}/${domain}${q.size ? `?${q}` : ""}`, {
           cache: "no-store",
+          signal: AbortSignal.timeout(20000),
+        }).catch((e) => {
+          throw e instanceof DOMException &&
+            (e.name === "TimeoutError" || e.name === "AbortError")
+            ? new ApiError("The server is slow to respond. Retrying…")
+            : e;
         }),
       );
       onRead?.();
@@ -47,12 +69,18 @@ export function makeApi(onRead?: () => void) {
       domain: string,
       action: string,
       body: Record<string, unknown> = {},
+      opts?: { timeoutMs?: number },
     ): Promise<T> =>
       readBody(
         await fetch(`${base}/${domain}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...body, action }),
+          ...(opts?.timeoutMs
+            ? { signal: AbortSignal.timeout(opts.timeoutMs) }
+            : {}),
+        }).catch(() => {
+          throw new NetworkError();
         }),
       ),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -102,6 +130,32 @@ export type { DMeta };
 const INR = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 export const rs = (paise: number | null | undefined) =>
   `₹${INR.format(Math.round(Number(paise || 0) / 100))}`;
+export function useHideSales() {
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    try {
+      setHidden(localStorage.getItem("tt_hide_sales") === "1");
+    } catch {
+      /* storage blocked */
+    }
+  }, []);
+  const toggle = useCallback(() => {
+    setHidden((h) => {
+      try {
+        localStorage.setItem("tt_hide_sales", h ? "0" : "1");
+      } catch {
+        /* storage blocked */
+      }
+      return !h;
+    });
+  }, []);
+  return {
+    hidden,
+    toggle,
+    money: (paise: number | null | undefined) =>
+      hidden ? "₹ ••••" : rs(paise),
+  };
+}
 export const pct = (n: number) =>
   `${n >= 0 ? "" : "−"}${Math.abs(n || 0).toFixed(1)}%`;
 const istFmt = new Intl.DateTimeFormat("en-IN", {
@@ -124,8 +178,14 @@ export const fmtMins = (m: number) =>
   m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 export const minsSince = (t: string) =>
   Math.max(0, Math.floor((Date.now() - new Date(t).getTime()) / 60000));
+let dayShift = 0;
+export const setDayClose = (value: string | null | undefined) => {
+  dayShift = dayShiftMs(value);
+};
 export const dayKeyIST = (t: string | number | Date) =>
-  new Date(new Date(t).getTime() + 19800000).toISOString().slice(0, 10);
+  new Date(new Date(t).getTime() + 19800000 - dayShift)
+    .toISOString()
+    .slice(0, 10);
 export const todayIST = () => dayKeyIST(Date.now());
 export const phoneShort = (p: string | null | undefined) =>
   (p ?? "").replace(/^\+91/, "");
@@ -158,7 +218,7 @@ export const RANGES: Array<[Range, string]> = [
 ];
 
 const istMidnight = (day: string) =>
-  new Date(`${day}T00:00:00+05:30`).getTime();
+  new Date(`${day}T00:00:00+05:30`).getTime() + dayShift;
 export function rangeBounds(
   range: Range,
   from = "",
@@ -379,9 +439,22 @@ export function Img({
   alt?: string;
   className?: string;
 }) {
+  const small =
+    src && /^https:\/\/[^/]+\.supabase\.(co|in)\//.test(src)
+      ? `/_next/image?url=${encodeURIComponent(src)}&w=384&q=75`
+      : src;
   // eslint-disable-next-line @next/next/no-img-element
   return src ? (
-    <img src={src} alt={alt} loading="lazy" className={className} />
+    <img
+      src={small ?? src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      className={className}
+      onError={(e) => {
+        if (small && e.currentTarget.src !== src) e.currentTarget.src = src;
+      }}
+    />
   ) : (
     <img src="/crest.png" alt="" className={`${className} ph`} />
   );
@@ -393,167 +466,65 @@ export function Slide({
   onDone,
   big = false,
   pulse = false,
+  confirm = false,
 }: {
   label: string;
   color: string;
   onDone: () => unknown;
   big?: boolean;
   pulse?: boolean;
+  confirm?: boolean;
 }) {
   const { busy } = useDash();
-  const box = useRef<HTMLDivElement>(null);
-  const knob = useRef<HTMLDivElement>(null);
-  const fill = useRef<HTMLDivElement>(null);
-  const [text, setText] = useState(label);
-  const [mode, setMode] = useState<"idle" | "dragging" | "working">("idle");
-  const drag = useRef<{ pointerId: number; x0: number; max: number } | null>(
-    null,
-  );
-  const position = useRef(0);
-  const frame = useRef<number | null>(null);
+  const [working, setWorking] = useState(false);
+  const [armed, setArmed] = useState(false);
+  const armTimer = useRef<number | undefined>(undefined);
   const pending = useRef(false);
-  const overThreshold = useRef(false);
-  const held = useRef(false);
   const mounted = useRef(true);
-  const knobW = big ? 66 : 50;
 
-  const releaseBusy = () => {
-    if (!held.current) return;
-    held.current = false;
-    busy.current = Math.max(0, busy.current - 1);
-  };
-  const paint = () => {
-    if (knob.current)
-      knob.current.style.transform = `translate3d(${position.current}px, 0, 0)`;
-    if (fill.current && box.current)
-      fill.current.style.transform = `scaleX(${(position.current + knobW + 6) / Math.max(1, box.current.clientWidth)})`;
-  };
-  const moveTo = (value: number) => {
-    position.current = value;
-    if (frame.current === null)
-      frame.current = requestAnimationFrame(() => {
-        frame.current = null;
-        paint();
-      });
-  };
   useEffect(() => {
     mounted.current = true;
-    const resize = new ResizeObserver(() => {
-      if (!drag.current && !pending.current) {
-        position.current = 0;
-        paint();
-      }
-    });
-    if (box.current) resize.observe(box.current);
-    paint();
     return () => {
       mounted.current = false;
-      if (frame.current !== null) cancelAnimationFrame(frame.current);
-      frame.current = null;
-      drag.current = null;
-      releaseBusy();
-      resize.disconnect();
+      window.clearTimeout(armTimer.current);
     };
-  }, [busy, knobW]);
-  useEffect(() => {
-    if (!drag.current && !pending.current) setText(label);
-  }, [label]);
+  }, []);
 
-  const down = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!box.current || pending.current || drag.current || !e.isPrimary || e.button !== 0)
-      return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = {
-      pointerId: e.pointerId,
-      x0: e.clientX,
-      max: Math.max(0, box.current.clientWidth - knobW - 6),
-    };
-    held.current = true;
-    busy.current += 1;
-    position.current = 0;
-    overThreshold.current = false;
-    setText(label);
-    setMode("dragging");
-  };
-  const move = (e: React.PointerEvent<HTMLDivElement>) => {
-    const gesture = drag.current;
-    if (!gesture || gesture.pointerId !== e.pointerId) return;
-    const next = Math.max(0, Math.min(gesture.max, e.clientX - gesture.x0));
-    moveTo(next);
-    const passed = next > gesture.max * 0.55;
-    if (passed !== overThreshold.current) {
-      overThreshold.current = passed;
-      setText(passed ? "Release" : label);
-    }
-  };
-  const cancel = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag.current || drag.current.pointerId !== e.pointerId) return;
-    drag.current = null;
-    releaseBusy();
-    setMode("idle");
-    setText(label);
-    moveTo(0);
-  };
-  const up = async (e: React.PointerEvent<HTMLDivElement>) => {
-    const gesture = drag.current;
-    if (!gesture || gesture.pointerId !== e.pointerId) return;
-    const passed =
-      gesture.max > 0 && e.clientX - gesture.x0 > gesture.max * 0.55;
-    drag.current = null;
-    if (e.currentTarget.hasPointerCapture(e.pointerId))
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    if (!passed) {
-      releaseBusy();
-      setMode("idle");
-      setText(label);
-      moveTo(0);
+  const tap = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (pending.current) return;
+    if (confirm && !armed) {
+      setArmed(true);
+      window.clearTimeout(armTimer.current);
+      armTimer.current = window.setTimeout(() => setArmed(false), 3000);
       return;
     }
+    window.clearTimeout(armTimer.current);
+    setArmed(false);
     pending.current = true;
-    moveTo(gesture.max);
-    setMode("working");
-    setText("Working…");
+    busy.current += 1;
+    setWorking(true);
     try {
       await onDone();
     } catch {
       /* caller handles */
     } finally {
       pending.current = false;
-      releaseBusy();
-      if (mounted.current) {
-        setMode("idle");
-        setText(label);
-        moveTo(0);
-      }
+      busy.current = Math.max(0, busy.current - 1);
+      if (mounted.current) setWorking(false);
     }
   };
   return (
-    <div
-      ref={box}
-      className={`slide ${mode} ${big ? "big" : ""} ${pulse ? "pulsering" : ""}`}
-      aria-busy={mode === "working"}
-      onClick={(e) => e.stopPropagation()}
+    <button
+      type="button"
+      className={`tapbtn ${big ? "big" : ""} ${pulse ? "pulsering" : ""}`}
+      style={{ background: armed ? "#d97706" : color }}
+      disabled={working}
+      aria-busy={working}
+      onClick={tap}
     >
-      <div
-        ref={fill}
-        className="fill"
-        style={{ background: color, opacity: 0.16, transform: "scaleX(0)" }}
-      />
-      <div className="lbl2">{text}</div>
-      <div
-        ref={knob}
-        className="knob"
-        style={{ background: color, transform: "translate3d(0, 0, 0)" }}
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={up}
-        onPointerCancel={cancel}
-        onLostPointerCapture={cancel}
-      >
-        ›
-      </div>
-    </div>
+      {working ? "Working…" : armed ? "Tap again to confirm" : label}
+    </button>
   );
 }
 
@@ -704,17 +675,34 @@ export function usePoll(fn: () => unknown, ms = 10000) {
   const { busy } = useDash();
   const ref = useRef(fn);
   ref.current = fn;
+  const inflight = useRef(false);
   useEffect(() => {
+    const run = async () => {
+      if (inflight.current) return;
+      inflight.current = true;
+      try {
+        await ref.current();
+      } finally {
+        inflight.current = false;
+      }
+    };
     const t = window.setInterval(() => {
-      if (!document.hidden && busy.current === 0) void ref.current();
+      if (!document.hidden && busy.current === 0) void run();
     }, ms);
-    const now = () => void ref.current();
+    const now = () => void run();
+    const wake = () => {
+      if (!document.hidden) void run();
+    };
     window.addEventListener("fk-refresh", now);
     window.addEventListener("fk-orders-changed", now);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
     return () => {
       window.clearInterval(t);
       window.removeEventListener("fk-refresh", now);
       window.removeEventListener("fk-orders-changed", now);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
     };
   }, [busy, ms]);
 }

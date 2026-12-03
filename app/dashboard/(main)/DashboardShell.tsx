@@ -7,7 +7,7 @@ import type { StaffContext } from "@/lib/auth";
 import { canSee, ROLE_LABEL, SECTIONS } from "@/lib/dashboard/access";
 import type { DMeta, DOrder } from "@/lib/dashboard/types";
 import { logout } from "@/app/actions";
-import { DashContext, istTime, makeApi, Toaster, type Dash } from "./kit";
+import { DashContext, istTime, makeApi, setDayClose, Toaster, type Dash } from "./kit";
 import NewOrderAlert from "./NewOrderAlert";
 
 let audio: AudioContext | null = null;
@@ -168,6 +168,7 @@ export default function DashboardShell({
     if (soundOn) chime();
   }, [soundOn]);
 
+  setDayClose(meta?.settings?.day_close_time);
   const dash = useMemo<Dash | null>(
     () =>
       meta
@@ -251,7 +252,7 @@ export default function DashboardShell({
           </div>
         </div>
       )}
-      <div className="shell">
+      <div className={`shell ${active?.key === "pos" ? "poswide" : ""}`}>
         <aside className={navOpen ? "open" : ""}>
           <button
             className="navdrawer-close"
@@ -376,6 +377,15 @@ export default function DashboardShell({
                 </button>
               )}
             </div>
+            {active?.key === "pos" ? (
+              <Link className="hdrlink" href="/dashboard/orders">
+                📋 Tables &amp; Orders
+              </Link>
+            ) : canSee(staff.role, "pos") ? (
+              <Link className="hdrlink" href="/dashboard/pos">
+                🧾 POS
+              </Link>
+            ) : null}
             <div className="mobonly">
               <button
                 className="btn sm ghost"

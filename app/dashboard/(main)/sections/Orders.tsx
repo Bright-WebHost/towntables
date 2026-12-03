@@ -5,9 +5,9 @@ import type { DOrder } from '@/lib/dashboard/types'
 import { buildOrderCards, type BoardOrder } from '@/lib/dashboard/orderCards'
 import { isBoss } from '@/lib/dashboard/access'
 import {
-  customerName, ist, Loading, phoneShort, RangeChips, rangeBounds, rs, Slide, statusLabel, useDash, useIsMobile, useLoad, usePoll, useTick, type Range,
+  customerName, ist, Loading, phoneShort, RangeChips, rangeBounds, rs, Slide, statusLabel, useDash, useHideSales, useIsMobile, useLoad, usePoll, useTick, type Range,
 } from '../kit'
-import { Age, canEdit, LineItems, SourceTag, StaffTag, TypeTag, useOrderActions } from './orderParts'
+import { Age, canEdit, LineItems, PayTag, SourceTag, StaffTag, TypeTag, useOrderActions } from './orderParts'
 import { TableRail, useFloor } from './Tables'
 import TableOrderCard from './TableOrderCard'
 
@@ -19,6 +19,7 @@ export default function Orders() {
   const [drawer, setDrawer] = useState(false)
   const [flash] = useState<string | null>(null)
   const mobile = useIsMobile()
+  const sales = useHideSales()
   useTick()
 
   const { data, error, loading, reload } = useLoad(async () => {
@@ -61,19 +62,32 @@ export default function Orders() {
     <div className="ministats floorstats">
       <div className="mstat c-blue"><span>Tables</span><b>{fd ? `${fd.sessions.length}/${fd.tables.length}` : '–'}</b></div>
       <div className="mstat c-purple"><span>Food ready</span><b>{fd ? fd.tables.filter((t) => floor.stateOf(floor.sessionOf(t)) === 'ready').length : 0}</b></div>
-      <div className="mstat c-green"><span>Open tabs</span><b>{rs(openTabs)}</b></div>
-      <div className="mstat c-red"><span>Revenue</span><b>{rs(revenue)}</b></div>
+      <div className="mstat c-green"><span>Open tabs</span><b>{sales.money(openTabs)}</b></div>
+      <div className="mstat c-red">
+        <span>Revenue</span>
+        <b>{sales.money(revenue)}</b>
+        <button
+          type="button"
+          className="sales-eye"
+          aria-pressed={sales.hidden}
+          aria-label={sales.hidden ? 'Show sales totals' : 'Hide sales totals'}
+          title={sales.hidden ? 'Show sales totals' : 'Hide sales totals'}
+          onClick={sales.toggle}
+        >
+          {sales.hidden ? '🙈' : '👁'}
+        </button>
+      </div>
       <div className="mstat c-blue"><span>Orders</span><b>{valid.length}</b></div>
       <div className="mstat c-amber"><span>Awaiting</span><b>{valid.filter((o) => o.status === 'pending').length}</b></div>
       <div className="mstat c-purple"><span>Kitchen</span><b>{valid.filter((o) => ['preparing', 'confirmed'].includes(o.status)).length}</b></div>
-      <div className="mstat c-amber"><span>Cash due</span><b>{rs(cashDue)}</b></div>
+      <div className="mstat c-amber"><span>Cash due</span><b>{sales.money(cashDue)}</b></div>
     </div>
   )
 
   if (mobile) {
     return (
       <>
-        <MobileOrders orders={boardOrders} act={act} revenue={revenue} range={range} setRange={setRange} openTable={openTable} floor={floor} />
+        <MobileOrders orders={boardOrders} act={act} revenue={revenue} sales={sales} range={range} setRange={setRange} openTable={openTable} floor={floor} />
         {floor.popup(act)}{floor.modal}{act.modal}
       </>
     )
@@ -106,16 +120,16 @@ export default function Orders() {
         {o.special_instructions && <div className="ordnote">📝 ORDER NOTE: {o.special_instructions}</div>}
         {o.delivery_address && <div className="addr">📍 {o.delivery_address}{o.delivery_pincode ? ` — ${o.delivery_pincode}` : ''}</div>}
         <div className="tags">
-          <TypeTag o={o} /><SourceTag o={o} /><StaffTag o={o} />
+          <TypeTag o={o} /><SourceTag o={o} /><StaffTag o={o} /><PayTag o={o} />
           {o.amendment_count > 0 && <span className="tag am">Amended ×{o.amendment_count}</span>}
           {o.discount_paise > 0 && <span className="tag disc">Disc {rs(o.discount_paise)}</span>}
           <Age o={o} />
         </div>
-        {col === 'prep' && <Slide label={o.order_type === 'delivery' ? 'Slide to out for delivery' : 'Slide to ready'} color="#1a5fa8" onDone={() =>
+        {col === 'prep' && <Slide label={o.order_type === 'delivery' ? 'Out for delivery' : 'Mark ready'} color="#1a5fa8" onDone={() =>
           o.order_type === 'delivery' && !o.rider_id
             ? new Promise((res) => act.assignRider(o, () => void act.setStatus(o, 'ready').then(res)))
             : act.setStatus(o, 'ready')} />}
-        {col === 'ready' && <Slide label="Slide to done" color="#5b3fbf" onDone={() => act.setStatus(o, 'delivered')} />}
+        {col === 'ready' && <Slide label="Mark done" color="#5b3fbf" onDone={() => act.setStatus(o, 'delivered')} />}
         {col === 'dine' && (o.status === 'pending'
           ? <div className="money due">Waiting for accept</div>
           : <button className="donebtn" onClick={() => act.markDone(o)}>✓ Mark done</button>)}
@@ -230,11 +244,12 @@ function MobileOrderProgress({ order }: { order: BoardOrder }) {
 
 /** Phone layout: Rasoi-style organized mobile orders board with summary, 2x2 status grid, progress tracker, and clean actions. */
 function MobileOrders({
-  orders, act, revenue, range, setRange, openTable, floor,
+  orders, act, revenue, sales, range, setRange, openTable, floor,
 }: {
   orders: BoardOrder[]
   act: Act
   revenue: number
+  sales: ReturnType<typeof useHideSales>
   range: Range
   setRange: (r: Range) => void
   openTable: (o: BoardOrder) => void
@@ -323,7 +338,16 @@ function MobileOrders({
       <div className="movrow">
         <div className="mostat rev">
           <span>Revenue</span>
-          <b>{rs(revenue)}</b>
+          <b>{sales.money(revenue)}</b>
+          <button
+            type="button"
+            className="sales-eye"
+            aria-pressed={sales.hidden}
+            aria-label={sales.hidden ? 'Show sales totals' : 'Hide sales totals'}
+            onClick={sales.toggle}
+          >
+            {sales.hidden ? '🙈' : '👁'}
+          </button>
         </div>
         <div className="mostat">
           <span>Total orders</span>

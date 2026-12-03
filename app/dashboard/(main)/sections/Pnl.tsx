@@ -2,12 +2,17 @@
 
 import { useState } from 'react'
 import type { DExpense, DOrder } from '@/lib/dashboard/types'
-import { compareLabel, downloadCsv, inBounds, ist, Loading, Modal, pct, previousBounds, RangeChips, rangeBounds, rs, todayIST, useDash, useLoad, type Range } from '../kit'
+import { compareLabel, dayKeyIST, downloadCsv, inBounds, ist, Loading, Modal, pct, previousBounds, RangeChips, rangeBounds, rs, todayIST, useDash, useLoad, type Range } from '../kit'
 import type { MenuData } from './Menu'
 import { dishMargins } from './Stock'
 
 const COLORS = ['#ec1c23', '#1c1414', '#f5a623', '#1f8a4c', '#8a6300', '#5b3fbf', '#17c3b2', '#c0392b']
 type B = { start: number; end: number }
+interface AggSale { id: string; platform: string; amount_paise: number; sale_date: string }
+
+function inDayBounds(day: string, bb: B) {
+  return day >= dayKeyIST(bb.start) && day <= dayKeyIST(Math.max(bb.start, bb.end - 1))
+}
 
 export default function Pnl() {
   const { api, toast } = useDash()
@@ -18,12 +23,13 @@ export default function Pnl() {
   const pb = previousBounds(range)
   const { data, error, reload } = useLoad(async () => {
     const since = range === 'all' ? null : new Date((pb ?? b).start).toISOString()
-    const [o, m, e] = await Promise.all([
+    const [o, m, e, ag] = await Promise.all([
       api.get<{ orders: DOrder[] }>('orders', { since, limit: 2000 }),
       api.get<MenuData>('menu'),
       api.get<{ expenses: DExpense[] }>('expenses'),
+      api.get<{ sales: AggSale[] }>('aggregators').catch(() => ({ sales: [] as AggSale[] })),
     ])
-    return { orders: o.orders, menu: m, expenses: e.expenses }
+    return { orders: o.orders, menu: m, expenses: e.expenses, agg: ag.sales ?? [] }
   }, [api, range, custom.from, custom.to])
   if (!data) return <Loading error={error} onRetry={reload} />
 
@@ -33,13 +39,15 @@ export default function Pnl() {
 
   const summary = (bb: B) => {
     const ord = data.orders.filter((o) => o.status !== 'cancelled' && inBounds(o.created_at, bb))
-    const revenue = ord.reduce((s, o) => s + o.total_paise, 0)
+    const aggSales = data.agg.filter((s) => bb.start === 0 ? true : inDayBounds(s.sale_date, bb))
+    const aggRev = aggSales.reduce((s, a) => s + a.amount_paise, 0)
+    const revenue = ord.reduce((s, o) => s + o.total_paise, 0) + aggRev
     let cogs = 0, matched = 0, excluded = 0
     for (const o of ord) for (const l of o.items) {
       const c = (l.menu_item_id ? costById.get(l.menu_item_id) : undefined) ?? costByName.get(l.name_snapshot.trim().toLowerCase())
       if (c != null) { cogs += c * l.quantity; matched += l.quantity } else excluded += l.quantity
     }
-    const exp = data.expenses.filter((e) => inBounds(`${e.expense_date}T12:00:00+05:30`, bb))
+    const exp = data.expenses.filter((e) => bb.start === 0 ? true : inDayBounds(e.expense_date, bb))
     const expenses = exp.reduce((s, e) => s + e.amount_paise, 0)
     return { revenue, cogs, matched, excluded, expenses, gross: revenue - cogs, net: revenue - cogs - expenses, exp }
   }

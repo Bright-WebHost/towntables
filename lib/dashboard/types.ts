@@ -184,6 +184,8 @@ export interface DCustomer {
   points_balance: number;
   lifetime_points: number;
   tier: string | null;
+  promo_count?: number;
+  last_promo_at?: string | null;
 }
 
 export interface DTableSession {

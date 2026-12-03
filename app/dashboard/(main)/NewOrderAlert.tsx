@@ -38,14 +38,16 @@ export default function NewOrderAlert({
   const onNewRef = useRef(onNew);
   onNewRef.current = onNew;
 
+  const inflight = useRef(false);
   const poll = useCallback(async () => {
-    if (document.hidden) return;
+    if (document.hidden || inflight.current) return;
+    inflight.current = true;
     try {
       const { orders } = await api.get<{ orders: DOrder[] }>("orders", {
         pending: 1,
       });
       const pending = orders
-        .filter((o) => o.status === "pending")
+        .filter((o) => o.status === "pending" && o.source !== "pos")
         .sort((a, b) => a.created_at.localeCompare(b.created_at));
       const first = seen.current === null;
       seen.current ??= new Set();
@@ -67,6 +69,8 @@ export default function NewOrderAlert({
         window.dispatchEvent(new Event("fk-orders-changed"));
     } catch {
       /* next poll retries */
+    } finally {
+      inflight.current = false;
     }
   }, [api]);
 
@@ -78,10 +82,12 @@ export default function NewOrderAlert({
     const r = () => void poll();
     window.addEventListener("fk-refresh", r);
     window.addEventListener("fk-orders-changed", r);
+    document.addEventListener("visibilitychange", r);
     return () => {
       window.clearInterval(t);
       window.removeEventListener("fk-refresh", r);
       window.removeEventListener("fk-orders-changed", r);
+      document.removeEventListener("visibilitychange", r);
     };
   }, [poll, busy, queue.length]);
 
@@ -223,7 +229,7 @@ export default function NewOrderAlert({
               <Slide
                 big
                 pulse
-                label="Slide right to ACCEPT →"
+                label="Tap to ACCEPT"
                 color="#3ab757"
                 onDone={accept}
               />
@@ -252,7 +258,7 @@ export default function NewOrderAlert({
               <Slide
                 big
                 label={
-                  reason ? "Slide right to DECLINE →" : "Pick a reason first"
+                  reason ? "Tap to DECLINE" : "Pick a reason first"
                 }
                 color="#6b6f78"
                 onDone={decline}

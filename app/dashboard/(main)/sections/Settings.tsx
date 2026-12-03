@@ -93,6 +93,8 @@ export default function Settings() {
           <div style={{ flex: 1 }}>{field('Closes', <input className="f" type="time" value={br.closesAt} onChange={setBr('closesAt')} />)}</div>
         </div>
         {field('Hours shown to customers & the AI', <input className="f" value={st.hours} onChange={setSet('hours')} placeholder="e.g. 12 noon to 10 pm, all days" />)}
+        {field('Business day ends at (IST)', <input className="f" type="time" value={st.day_close_time ?? '00:00'} onChange={setSet('day_close_time')} />)}
+        <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: -4 }}>Leave at 00:00 for a normal midnight day. If you stay open past midnight (e.g. until 03:00), orders after midnight still count under the previous day&apos;s Today, reports, and token numbers.</div>
       </div>
 
       <div className="panel"><h3>Order types accepted</h3>

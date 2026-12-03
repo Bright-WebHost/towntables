@@ -5,6 +5,7 @@ export const SETTING_DEFAULTS = {
   restaurant_phone: "8904015777",
   opens_at: "11:00",
   closes_at: "23:00",
+  day_close_time: "00:00",
   tagline: "Fine dining & coastal flavours in Attavar",
   logo_url: "/crest.png",
   gst_percent: "5",
@@ -42,3 +43,11 @@ export const SETTING_DEFAULTS = {
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 export const SETTING_KEYS = Object.keys(SETTING_DEFAULTS) as SettingKey[];
 export const DEFAULT_MONTHLY_BLAST_LIMIT = 1000;
+
+/** "03:00" -> milliseconds after midnight (0 for anything invalid). Capped at 12 hours. */
+export function dayShiftMs(value: string | null | undefined): number {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)/.exec(String(value ?? ""));
+  if (!m) return 0;
+  const ms = (Number(m[1]) * 60 + Number(m[2])) * 60000;
+  return ms > 12 * 3600000 ? 0 : ms;
+}
