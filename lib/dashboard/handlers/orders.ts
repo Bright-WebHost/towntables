@@ -37,6 +37,7 @@ export function ticketToDOrder(t: Ticket & Record<string, unknown>, idx: number)
   const mode = t.checkout?.mode ?? (raw.order_type as string | undefined) ?? "table";
   const orderType: OrderType =
     mode === "delivery" ? "delivery" : mode === "pickup" ? "pickup" : "dine-in";
+  // "dinein" = walk-in dine-in ordered from the menu page, no table number
   const totalPaise =
     typeof raw.total_paise === "number" ? raw.total_paise : Math.round((t.total || 0) * 100);
   const subtotalPaise =

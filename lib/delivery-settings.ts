@@ -10,11 +10,16 @@ const defaults: DeliveryRules = {
   freeAt: 499,
 };
 const bucket = "restaurant-settings";
+const settingCache = new Map<string, { at: number; value: unknown }>();
 export async function readSetting<T>(file: string, defaults: T): Promise<T> {
+  const hit = settingCache.get(file);
+  if (hit && Date.now() - hit.at < 30_000) return hit.value as T;
   const localFile = ".local/" + file;
   if (!cloud) {
     try {
-      return JSON.parse(await readFile(localFile, "utf8"));
+      const parsed = JSON.parse(await readFile(localFile, "utf8")) as T;
+      settingCache.set(file, { at: Date.now(), value: parsed });
+      return parsed;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return defaults;
       throw error;
@@ -24,9 +29,12 @@ export async function readSetting<T>(file: string, defaults: T): Promise<T> {
   if (error) {
     return defaults;
   }
-  return JSON.parse(await data.text());
+  const parsed = JSON.parse(await data.text()) as T;
+  settingCache.set(file, { at: Date.now(), value: parsed });
+  return parsed;
 }
 export async function writeSetting(file: string, rules: unknown) {
+  settingCache.delete(file);
   const localFile = ".local/" + file;
   const json = JSON.stringify(rules);
   if (!cloud) {

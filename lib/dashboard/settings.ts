@@ -17,6 +17,7 @@ export const SETTING_DEFAULTS = {
   free_delivery_enabled: "true",
   free_delivery_above: "499",
   pincodes: "575001",
+  deliver_all_pincodes: "false",
   shift_report_enabled: "false",
   shift_report_time: "23:45",
   shift_report_numbers: "",

@@ -145,7 +145,7 @@ export function useFloor() {
                 <button onClick={() => merge(t, s)}>Merge</button>
               </> : <button className="go" onClick={() => startRound(t)}>Start order</button>}
               <button onClick={() => {
-                if (!printTableQR(t.table_number, settings.whatsapp_number)) toast('Add a valid 10-digit WhatsApp number in Settings before printing table QR codes')
+                if (!printTableQR(t.table_number, settings.whatsapp_number)) toast('Could not open the QR print window (allow pop-ups)')
               }}>QR</button>
               <button onClick={() => void history(t)}>History</button>
             </div>

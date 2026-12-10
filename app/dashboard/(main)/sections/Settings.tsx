@@ -138,6 +138,10 @@ export default function Settings() {
       </div>
 
       <div className="panel"><h3>Delivery pincodes</h3>
+        <label className="avrow" style={{ marginBottom: 10 }}>
+          <input type="checkbox" className="cbox" checked={st.deliver_all_pincodes === 'true'} onChange={(e) => setS({ ...st, deliver_all_pincodes: e.target.checked ? 'true' : 'false' })} />
+          <span><b>Deliverable to all pincodes</b> (allow any pincode on website &amp; POS)</span>
+        </label>
         <div className="pickbar">
           <input className="f grow" style={{ margin: 0 }} placeholder="Pincode" inputMode="numeric" maxLength={6} value={pin.pincode} onChange={(e) => setPin({ ...pin, pincode: e.target.value.replace(/\D/g, '') })} />
           <input className="f grow" style={{ margin: 0 }} placeholder="Area (optional)" value={pin.area} onChange={(e) => setPin({ ...pin, area: e.target.value })} />

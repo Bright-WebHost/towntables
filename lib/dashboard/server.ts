@@ -33,8 +33,11 @@ export const RESTAURANT_BRANCH: DBranch = {
 };
 
 let branchCache: { at: number; branch: DBranch } | null = null;
+let settingsCache: { at: number; data: Record<SettingKey, string> } | null =
+  null;
 export function clearBranchCache() {
   branchCache = null;
+  settingsCache = null;
 }
 
 async function loadBranch(admin: SupabaseClient | null): Promise<DBranch> {
@@ -94,32 +97,36 @@ export function needRole(ctx: Ctx, ...roles: StaffRole[]) {
 export async function getSettings(
   ctx: Ctx,
 ): Promise<Record<SettingKey, string>> {
+  if (settingsCache && Date.now() - settingsCache.at < 30_000) {
+    return { ...settingsCache.data };
+  }
+
   const out = { ...SETTING_DEFAULTS };
-  try {
-    const rules = await getRules();
+  const [rulesRes, dbRes] = await Promise.allSettled([
+    getRules(),
+    ctx.admin
+      ? ctx.admin.from("restaurant_settings").select("key, value")
+      : Promise.resolve({ data: null }),
+  ]);
+
+  if (rulesRes.status === "fulfilled") {
+    const rules = rulesRes.value;
     out.pincodes = rules.pincodes.join(", ");
+    out.deliver_all_pincodes = rules.allPincodes ? "true" : "false";
     out.delivery_fee = String(rules.fee);
     out.min_order = String(rules.minimum);
     out.free_delivery_enabled = rules.freeAt !== null ? "true" : "false";
     out.free_delivery_above = String(rules.freeAt ?? 0);
-  } catch {
-    // ignore
   }
-  if (ctx.admin) {
-    try {
-      const { data } = await ctx.admin
-        .from("restaurant_settings")
-        .select("key, value");
-      for (const row of data ?? []) {
-        if (row.key in out && row.value != null) {
-          out[row.key as SettingKey] = row.value;
-        }
+  if (dbRes.status === "fulfilled" && dbRes.value?.data) {
+    for (const row of dbRes.value.data) {
+      if (row.key in out && row.value != null) {
+        out[row.key as SettingKey] = row.value;
       }
-    } catch {
-      // restaurant_settings table may not exist yet
     }
   }
-  return out;
+  settingsCache = { at: Date.now(), data: out };
+  return { ...out };
 }
 
 export async function audit(

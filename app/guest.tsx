@@ -23,6 +23,8 @@ import { placeOrder, receiptStatuses, getTableBill } from "./actions";
 import {
   deliveryCharge,
   dietOf,
+  hasDeliveryArea,
+  isPincodeDeliverable,
   type DeliveryRules,
   type Mode,
   type Checkout,
@@ -272,9 +274,11 @@ export default function Guest({
       ...empty,
       mode: table
         ? "table"
-        : last === "delivery" && rules.pincodes.length
+        : last === "delivery" && hasDeliveryArea(rules)
           ? "delivery"
-          : "pickup",
+          : last === "dinein"
+            ? "dinein"
+            : "pickup",
       address: defaultAddr?.text ?? "",
       pincode: defaultAddr?.pin ?? "",
     });
@@ -355,7 +359,12 @@ export default function Guest({
   const fee = form.mode === "delivery" ? deliveryCharge(subtotal, rules) : 0,
     total = subtotal + fee;
   const label =
-    table?.name ?? (form.mode === "delivery" ? "Delivery" : "Takeaway");
+    table?.name ??
+    (form.mode === "delivery"
+      ? "Delivery"
+      : form.mode === "dinein"
+        ? "Dine-in"
+        : "Takeaway");
 
   // Free delivery trigger
   const offerFree = rules.freeAt !== null && rules.freeAt > 0;
@@ -453,11 +462,17 @@ export default function Guest({
       fail("Please add your delivery address.");
       return;
     }
-    if (form.mode === "delivery" && !rules.pincodes.includes(form.pincode)) {
-      fail(
-        "Delivery is unavailable for this pincode. Choose takeaway or another address.",
-      );
-      return;
+    if (form.mode === "delivery") {
+      if (rules.allPincodes && !/^\d{6}$/.test(form.pincode.trim())) {
+        fail("Please enter a valid 6-digit delivery pincode.");
+        return;
+      }
+      if (!isPincodeDeliverable(rules, form.pincode)) {
+        fail(
+          "Delivery is unavailable for this pincode. Choose takeaway or another address.",
+        );
+        return;
+      }
     }
     if (form.mode === "delivery" && subtotal < rules.minimum) {
       fail(
@@ -653,7 +668,7 @@ export default function Guest({
   const delivery = form.mode === "delivery";
   const minimumShort = delivery ? Math.max(0, rules.minimum - subtotal) : 0;
   const invalidPin =
-    delivery && !!form.pincode && !rules.pincodes.includes(form.pincode);
+    delivery && !!form.pincode && !isPincodeDeliverable(rules, form.pincode);
 
   function jump(c: string) {
     category(c);
@@ -747,7 +762,21 @@ export default function Guest({
               </button>
               <button
                 type="button"
-                disabled={!rules.pincodes.length}
+                onClick={() => {
+                  update("mode", "dinein");
+                  keep("tt-service", "dinein");
+                }}
+                className={`fkModeBtn ${
+                  form.mode === "dinein" ? "isActive" : ""
+                }`}
+                aria-pressed={form.mode === "dinein"}
+              >
+                <Utensils className="w-4 h-4" />
+                <span>Dine in</span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasDeliveryArea(rules)}
                 onClick={() => {
                   update("mode", "delivery");
                   keep("tt-service", "delivery");
@@ -814,9 +843,7 @@ export default function Guest({
                   const selected =
                     form.address === a.text && form.pincode === a.pin;
                   const blocked =
-                    !!a.pin &&
-                    !!rules.pincodes.length &&
-                    !rules.pincodes.includes(a.pin);
+                    !!a.pin && !isPincodeDeliverable(rules, a.pin);
                   return (
                     <div
                       key={a.text + a.pin}
@@ -1223,6 +1250,8 @@ export default function Guest({
               The restaurant will confirm your order shortly.
             </p>
 
+            {/* Only shown once the WhatsApp connection is live (NEXT_PUBLIC_WHATSAPP_ENABLED=true). */}
+            {process.env.NEXT_PUBLIC_WHATSAPP_ENABLED === "true" && (
             <a
               href="https://wa.me/918904015777"
               target="_blank"
@@ -1238,6 +1267,7 @@ export default function Guest({
               </svg>
               <span>Back to WhatsApp</span>
             </a>
+            )}
 
             <button
               type="button"
@@ -1690,14 +1720,20 @@ export default function Guest({
                 <strong>Takeaway</strong>
                 <small>Collect from Attavar, Mangaluru</small>
               </button>
+              <button onClick={() => selectMode("dinein")}>
+                <strong>Dine in</strong>
+                <small>Eat at the restaurant, Attavar</small>
+              </button>
               <button
-                disabled={!rules.pincodes.length}
+                disabled={!hasDeliveryArea(rules)}
                 onClick={() => selectMode("delivery")}
               >
                 <strong>Delivery</strong>
                 <small>
-                  {rules.pincodes.length
-                    ? "Check your pincode at checkout"
+                  {hasDeliveryArea(rules)
+                    ? rules.allPincodes
+                      ? "All pincodes eligible"
+                      : "Check your pincode at checkout"
                     : "Delivery is currently paused"}
                 </small>
               </button>

@@ -100,7 +100,7 @@ export async function placeOrder(
 ) {
   if (checkout) {
     if (
-      !["table", "pickup", "delivery"].includes(checkout.mode) ||
+      !["table", "pickup", "delivery", "dinein"].includes(checkout.mode) ||
       ["name", "phone", "address", "pincode", "instructions"].some(
         (k) => typeof checkout[k as keyof Checkout] !== "string",
       )

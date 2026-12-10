@@ -74,13 +74,17 @@ export const settingsHandler: Handler = {
             .filter((s) => /^\d{6}$/.test(s)),
         ),
       );
+      const allPincodes =
+        updates.deliver_all_pincodes !== undefined
+          ? String(updates.deliver_all_pincodes) === "true"
+          : Boolean((await getRules()).allPincodes);
       const fee = Math.max(0, Math.round(Number(updates.delivery_fee ?? 35)));
       const minimum = Math.max(0, Math.round(Number(updates.min_order ?? 150)));
       const freeEnabled = String(updates.free_delivery_enabled) === "true";
       const freeAt = freeEnabled
         ? Math.max(0, Math.round(Number(updates.free_delivery_above ?? 499)))
         : null;
-      await setRules({ pincodes, fee, minimum, freeAt });
+      await setRules({ pincodes, allPincodes, fee, minimum, freeAt });
       clearBranchCache();
 
       if (ctx.admin) {
