@@ -14,26 +14,68 @@ export interface StaffContext {
   branchId: string | null;
 }
 
-const digest = (s: string) =>
-  createHmac("sha256", process.env.LOCAL_STAFF_PASSWORD || "")
-    .update(s)
-    .digest("hex");
+const SESSION_AGE_SEC = 30 * 24 * 3600; // 30 days so restaurant tablets stay signed in all day
+
+function sessionSecret() {
+  return (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.LOCAL_STAFF_PASSWORD ||
+    ""
+  );
+}
+
+const digest = (s: string, secret = sessionSecret()) =>
+  createHmac("sha256", secret).update(s).digest("hex");
 
 const equal = (a: string, b: string) =>
   a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+function signSessionToken(userId: string, email: string) {
+  const payload = Buffer.from(
+    JSON.stringify({
+      uid: userId,
+      email,
+      exp: Date.now() + SESSION_AGE_SEC * 1000,
+    }),
+  ).toString("base64url");
+  return `${payload}.${digest(payload)}`;
+}
+
+function verifySessionToken(
+  token: string,
+): { uid: string; email: string } | null {
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  if (!sessionSecret() || !/^[a-f0-9]{64}$/.test(sig ?? "")) return null;
+  if (!equal(digest(payload), sig)) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    ) as { uid?: string; email?: string; exp?: number };
+    if (!parsed.uid || !parsed.exp || parsed.exp <= Date.now()) return null;
+    return { uid: parsed.uid, email: parsed.email ?? "" };
+  } catch {
+    return null;
+  }
+}
 
 export async function signIn(email: string, password: string) {
   if (cloud) {
     const { data, error } = await client(
       process.env.SUPABASE_PUBLISHABLE_KEY!,
     ).auth.signInWithPassword({ email, password });
-    if (error || !data.session || !(await isStaff(data.user.id))) return null;
-    return { token: data.session.access_token, age: data.session.expires_in };
+    if (error || !data.user || !(await isStaff(data.user.id))) return null;
+    return {
+      token: signSessionToken(data.user.id, data.user.email ?? email),
+      age: SESSION_AGE_SEC,
+    };
   }
   const secret = process.env.LOCAL_STAFF_PASSWORD;
-  if (!secret || !equal(digest(password), digest(secret))) return null;
-  const exp = String(Date.now() + 8 * 3600000);
-  return { token: exp + "." + digest(exp), age: 8 * 3600 };
+  if (!secret || !equal(digest(password, secret), digest(secret, secret)))
+    return null;
+  const exp = String(Date.now() + SESSION_AGE_SEC * 1000);
+  return { token: exp + "." + digest(exp, secret), age: SESSION_AGE_SEC };
 }
 
 async function isStaff(id: string) {
@@ -55,19 +97,30 @@ export async function getStaffContext(): Promise<StaffContext | null> {
   if (hit && Date.now() - hit.at < 45_000) return hit.staff;
 
   if (cloud) {
-    const { data, error } = await client().auth.getUser(token);
-    if (error || !data.user) return null;
+    let userId = "";
+    let userEmail = "";
+    const signed = verifySessionToken(token);
+    if (signed) {
+      userId = signed.uid;
+      userEmail = signed.email;
+    } else {
+      const { data, error } = await client().auth.getUser(token);
+      if (error || !data.user) return null;
+      userId = data.user.id;
+      userEmail = data.user.email ?? "";
+    }
     const { data: row, error: staffErr } = await client()
       .from("staff")
       .select("*")
-      .eq("id", data.user.id)
+      .eq("id", userId)
       .maybeSingle();
     if (staffErr || !row) return null;
     const r = row as Record<string, unknown>;
+    if (r.is_active === false) return null;
     const staff: StaffContext = {
-      userId: data.user.id,
-      email: data.user.email ?? String(r.email ?? ""),
-      name: String(r.name ?? data.user.email?.split("@")[0] ?? "Staff"),
+      userId,
+      email: userEmail || String(r.email ?? ""),
+      name: String(r.name ?? (userEmail ? userEmail.split("@")[0] : "Staff")),
       role: (["owner", "manager", "staff"].includes(String(r.role))
         ? String(r.role)
         : "owner") as StaffRole,
@@ -79,12 +132,13 @@ export async function getStaffContext(): Promise<StaffContext | null> {
   }
 
   const [exp, signature] = token.split(".");
+  const secret = process.env.LOCAL_STAFF_PASSWORD || "";
   const valid =
-    !!process.env.LOCAL_STAFF_PASSWORD &&
+    !!secret &&
     /^\d+$/.test(exp) &&
     Number(exp) > Date.now() &&
     /^[a-f0-9]{64}$/.test(signature ?? "") &&
-    equal(digest(exp), signature);
+    equal(digest(exp, secret), signature);
   if (!valid) return null;
   return {
     userId: "local-owner",

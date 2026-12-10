@@ -879,11 +879,9 @@ export function printKOT(o: DOrder, _branch: DBranch): boolean {
   return printHtml(`KOT ${o.token_number ?? o.order_number}`, kotMarkup(o));
 }
 
-export function printTableQR(tableNumber: number, whatsapp: string): boolean {
-  const phone = normalizePhone(whatsapp);
-  const url = phone
-    ? `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(`Hi, I'm at Table ${tableNumber}`)}`
-    : `${window.location.origin}/?table=${tableNumber}`;
+export function printTableQR(tableNumber: number, _whatsapp?: string): boolean {
+  // The QR opens the menu page directly with this table preselected.
+  const url = `${window.location.origin}/?table=${tableNumber}`;
   const img = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=10&data=${encodeURIComponent(url)}`;
   const w = window.open("", "_blank", "width=420,height=640");
   if (!w) return false;

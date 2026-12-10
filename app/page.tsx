@@ -11,7 +11,12 @@ export default async function Page({
 }) {
   const { table } = await searchParams;
   const current = table
-    ? (await tables()).find((t) => t.id === table)
+    ? (await tables()).find((t) => {
+        if (t.id === table) return true;
+        // QR links carry the table number: match the stored number or the digits in the name.
+        const n = (t as { table_number?: number | null }).table_number;
+        return /^\d{1,4}$/.test(table) && Number(table) === (n ?? (Number(t.name.replace(/\D/g, "")) || NaN));
+      })
     : undefined;
   return (
     <>

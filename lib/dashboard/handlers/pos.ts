@@ -168,7 +168,7 @@ export const posHandler: Handler = {
           address,
           pincode,
           instructions: notes,
-        });
+        }, undefined, undefined, { source: "pos", status: "Preparing" });
       } catch (err) {
         throw new HttpError(
           400,

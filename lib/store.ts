@@ -1,5 +1,7 @@
 import "server-only";
+import { setDefaultResultOrder } from "node:dns";
 import { getRules, readSetting } from "./delivery-settings";
+import { isPincodeDeliverable } from "./ordering";
 import { deliveryCharge, type Checkout } from "./ordering";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -7,6 +9,12 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import seed from "../data/menu.json";
 import type { Dish, DiningTable, Line, Ticket } from "./types";
+
+try {
+  setDefaultResultOrder("ipv4first");
+} catch {
+  // Ignore on runtimes that disallow changing DNS order.
+}
 
 export const cloud = Boolean(
   process.env.SUPABASE_URL &&
@@ -156,6 +164,7 @@ export async function submit(
   checkout?: Checkout,
   customerId?: string,
   quotedTotal?: number,
+  extra?: { source: string; status: string },
 ) {
   const mode = checkout?.mode ?? "table";
   const table =
@@ -188,7 +197,8 @@ export async function submit(
       : { pincodes: [], fee: 0, minimum: 0, freeAt: null };
   if (
     mode === "delivery" &&
-    (!rules.pincodes.includes(checkout!.pincode) || subtotal < rules.minimum)
+    (!isPincodeDeliverable(rules, checkout!.pincode) ||
+      subtotal < rules.minimum)
   )
     throw Error("Delivery unavailable");
   const deliveryFee = mode === "delivery" ? deliveryCharge(subtotal, rules) : 0;
@@ -196,18 +206,21 @@ export async function submit(
     throw Error("Order total changed");
   const row: Ticket = {
     id,
-    table_name: table?.name ?? (mode === "pickup" ? "Takeaway" : "Delivery"),
+    table_name: table?.name ??
+    (mode === "pickup" ? "Takeaway" : mode === "dinein" ? "Dine-in" : "Delivery"),
     checkout,
     deliveryFee,
     lines,
     total: subtotal + deliveryFee,
-    status: "New",
+    status: extra?.status ?? "New",
     created_at: new Date().toISOString(),
   };
   if (cloud) {
     const { checkout: details, deliveryFee: fee, ...fields } = row;
     const stored = {
       ...fields,
+      // POS orders are inserted already accepted so they never show up as "new" in the alert/sound.
+      ...(extra ? { source: extra.source } : {}),
       lines: details
         ? {
             items: lines,

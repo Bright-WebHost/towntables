@@ -1852,7 +1852,7 @@ body:has(.orderScreen) footer {
 /* Mode switcher (Takeaway / Delivery) */
 .fkModeSwitch {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.35rem;
   padding: 0.35rem;
   border-radius: 1rem;
@@ -2255,6 +2255,17 @@ body:has(.orderScreen) footer {
   font-weight: 700;
   text-decoration: none;
   transition: filter 0.15s ease;
+}
+.fkWhatsAppBtn svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: currentColor;
+}
+.fkModeSwitch .fkModeBtn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 .fkWhatsAppBtn:hover {
   filter: brightness(0.96);

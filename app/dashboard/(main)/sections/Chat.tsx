@@ -43,8 +43,8 @@ export default function Chat() {
       {!list.length && <div className="note">Conversations appear here once the WhatsApp connection (YCloud + n8n) is live. Staff replies typed here are queued and sent by n8n.</div>}
       <div className={`chat ${cur ? 'open' : ''}`}>
         <div className="sessions">
-          {list.length ? list.map((x) => (
-            <div key={x.id} className="s" aria-selected={x.phone === cur} onClick={() => void open(x.phone)}>
+          {list.length ? list.map((x, i) => (
+            <div key={x.id || x.phone || i} className="s" aria-selected={x.phone === cur} onClick={() => void open(x.phone)}>
               {x.unread_count > 0 && <span className="unread">{x.unread_count}</span>}
               <b>{x.customer_name || phoneShort(x.phone)}</b>
               <small>{(x.last_message ?? '').slice(0, 42)}</small>
@@ -59,8 +59,8 @@ export default function Chat() {
               <div className="tgl">AI <Switch on={s.ai_enabled} onClick={() => void toggleAi()} label="AI replies" /></div>
             </div>
             <div className="msgs" ref={box}>
-              {(thread.data ?? []).length ? thread.data!.map((m) => (
-                <div key={m.id} className={`m ${m.direction === 'inbound' ? 'in' : 'out'}`}>{m.content}
+              {(thread.data ?? []).length ? thread.data!.map((m, i) => (
+                <div key={m.id || `${m.created_at}-${i}`} className={`m ${m.direction === 'inbound' ? 'in' : 'out'}`}>{m.content}
                   <small>{m.sender || (m.direction === 'inbound' ? 'Customer' : 'Bot')} · {ist(m.created_at)}{m.direction === 'outbound' && (m.delivery_status === 'pending' || m.delivery_status === 'claimed') ? ' · sending' : m.delivery_status === 'failed' ? ' · not sent' : ''}</small></div>
               )) : <div className="none">No messages</div>}
             </div>
