@@ -214,6 +214,9 @@
   & .abody { padding: 16px 18px 18px; }
   & .aline { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; margin-bottom: 3px; color: var(--muted); }
   & .aline b { color: var(--ink); }
+  & .acust { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #fff8e6; border: 1.5px solid #f5c542; border-radius: 12px; padding: 10px 12px; margin: 8px 0 6px; }
+  & .acust-name { font-size: 16px; font-weight: 800; color: var(--ink); }
+  & .acust-phone { font-size: 16px; font-weight: 800; color: var(--red); font-variant-numeric: tabular-nums; white-space: nowrap; }
   & .aitems { background: var(--tint); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 11px 0; font-size: 14px; line-height: 1.6; }
   & .atot { font-size: 27px; font-weight: 800; letter-spacing: -1px; }
   & .aq { font-weight: 800; margin: 14px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }

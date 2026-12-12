@@ -170,9 +170,11 @@ export default function NewOrderAlert({
             <span>#{o.order_number}</span>
             <span>{ist(o.created_at)}</span>
           </div>
-          <div className="aline">
-            <span>{customerName(o)}</span>
-            <b>{phoneShort(o.customer?.phone)}</b>
+          <div className="acust">
+            <span className="acust-name">{customerName(o)}</span>
+            {o.customer?.phone ? (
+              <b className="acust-phone">📞 {phoneShort(o.customer.phone)}</b>
+            ) : null}
           </div>
           {o.table_number && (
             <div className="aline">
