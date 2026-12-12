@@ -149,7 +149,10 @@ export const ordersHandler: Handler = {
   actions: {
     async accept(ctx, body) {
       const id = str(body.orderId ?? body.id, 64);
-      const prepMinutes = int(body.prepMinutes, 20);
+      const prepMinutes =
+        body.prepMinutes === null || body.prepMinutes === ""
+          ? null
+          : int(body.prepMinutes, 20);
       if (!id) throw new HttpError(400, "Order ID missing");
       const now = new Date().toISOString();
       await updateOrderRow(

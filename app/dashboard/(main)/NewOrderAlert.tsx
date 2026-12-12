@@ -13,7 +13,7 @@ import {
   useDash,
 } from "./kit";
 
-const PREP = [10, 15, 20, 30, 45];
+const PREP: (number | null)[] = [10, 15, 20, 30, 45, null];
 const REASONS = [
   "Item unavailable",
   "Kitchen full",
@@ -30,7 +30,7 @@ export default function NewOrderAlert({
 }) {
   const { api, busy, toast, branch, settings } = useDash();
   const [queue, setQueue] = useState<DOrder[]>([]);
-  const [prep, setPrep] = useState(20);
+  const [prep, setPrep] = useState<number | null>(20);
   const [pane, setPane] = useState<"accept" | "decline">("accept");
   const [reason, setReason] = useState("");
   const seen = useRef<Set<string> | null>(null);
@@ -115,7 +115,11 @@ export default function NewOrderAlert({
   const accept = async () => {
     try {
       await api.post("orders", "accept", { orderId: o.id, prepMinutes: prep });
-      toast(`#${o.order_number} accepted · ready in ${prep} min`);
+      toast(
+        prep === null
+          ? `#${o.order_number} accepted`
+          : `#${o.order_number} accepted · ready in ${prep} min`,
+      );
       if (settings.auto_print === "true" && !o.printed_at) {
         if (printReceipt({ ...o, status: "preparing" }, branch, settings))
           void api.post("orders", "printed", { orderId: o.id });
@@ -218,11 +222,12 @@ export default function NewOrderAlert({
               <div className="prep">
                 {PREP.map((m) => (
                   <button
-                    key={m}
+                    key={m ?? "none"}
+                    type="button"
                     aria-pressed={prep === m}
                     onClick={() => setPrep(m)}
                   >
-                    {m} min
+                    {m === null ? "No time" : `${m} min`}
                   </button>
                 ))}
               </div>

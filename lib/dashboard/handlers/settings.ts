@@ -127,6 +127,94 @@ export const settingsHandler: Handler = {
     async shiftReportNow() {
       return { ok: true };
     },
+    async addStaff(ctx, body) {
+      needRole(ctx, "owner");
+      if (!ctx.admin) {
+        throw new HttpError(400, "Staff accounts require Supabase cloud mode");
+      }
+      const name = str(body.name, 100);
+      const email = str(body.email, 200).toLowerCase();
+      const password = String(body.password ?? "");
+      const role = str(body.role, 20) || "staff";
+
+      if (!name) throw new HttpError(400, "Enter the staff member's name");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new HttpError(400, "Enter a valid email address");
+      }
+      if (password.length < 8) {
+        throw new HttpError(400, "Password must be at least 8 characters");
+      }
+      if (!["owner", "manager", "staff"].includes(role)) {
+        throw new HttpError(400, "Invalid role");
+      }
+
+      const { data: existingStaff } = await ctx.admin
+        .from("staff")
+        .select("id")
+        .ilike("email", email)
+        .maybeSingle();
+      if (existingStaff) {
+        throw new HttpError(400, "A staff member with this email already exists");
+      }
+
+      let userId = "";
+      let createdNew = false;
+      const { data: created, error: createErr } =
+        await ctx.admin.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: { name },
+        });
+
+      if (createErr) {
+        const msg = createErr.message || "Could not create login";
+        if (/already|exists|registered/i.test(msg)) {
+          const { data: listed } = await ctx.admin.auth.admin.listUsers({
+            page: 1,
+            perPage: 1000,
+          });
+          const match = listed?.users?.find(
+            (u) => u.email?.toLowerCase() === email,
+          );
+          if (!match) throw new HttpError(400, msg);
+          const { error: updErr } = await ctx.admin.auth.admin.updateUserById(
+            match.id,
+            { password, email_confirm: true, user_metadata: { name } },
+          );
+          if (updErr) throw new HttpError(400, updErr.message);
+          userId = match.id;
+        } else {
+          throw new HttpError(400, msg);
+        }
+      } else if (created.user) {
+        userId = created.user.id;
+        createdNew = true;
+      }
+
+      if (!userId) {
+        throw new HttpError(500, "Could not create staff user");
+      }
+
+      const { error: dbErr } = await ctx.admin.from("staff").upsert(
+        {
+          id: userId,
+          name,
+          email,
+          role,
+          is_active: true,
+        },
+        { onConflict: "id" },
+      );
+      if (dbErr) {
+        if (createdNew) {
+          await ctx.admin.auth.admin.deleteUser(userId).catch(() => {});
+        }
+        throw new HttpError(500, dbErr.message);
+      }
+
+      return { ok: true };
+    },
     async staffRole(ctx, body) {
       needRole(ctx, "owner");
       if (ctx.admin) await ctx.admin.from("staff").update({ role: str(body.role, 20) }).eq("id", str(body.userId, 64));
